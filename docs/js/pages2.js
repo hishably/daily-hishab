@@ -19,18 +19,19 @@ const card = (title, body, extra) => '<div class="card"><h3><span>' + title + '<
 // ---------------------------------------------------------------- Shopping List
 // Write the list at home → tick and price at the shop → Checkout turns each item into an expense (or a credit purchase).
 pages.shopping = { title: 'Shopping List', render() {
-  const items = list('shop').filter(i => i.st !== 'P').sort((a, b) => num(a.sort) - num(b.sort));
+  const items = A.shopList(), bycat = A.shopCatOrder();
   const ready = items.filter(i => A.shopStatus(i) === 'READY'), total = ready.reduce((a, i) => a + num(i.price), 0), hist = list('shopb').length;
   const sel = (act, id, text, ph) => '<button type="button" class="in sel' + (text ? '' : ' ph') + '" data-a="' + act + '" data-id="' + id + '"><span>' + h(text || ph) + '</span></button>';
   const row = i => { const st = A.shopStatus(i), q = h(i.id);
-    return '<div class="si' + (st === 'READY' ? ' rdy' : '') + '" data-item="' + q + '"><div class="top"><input type="checkbox" data-c="shopChk" data-id="' + q + '"' + (i.checked ? ' checked' : '') + ' aria-label="Bought"><input class="nm" value="' + h(i.name) + '" data-c="shopName" data-id="' + q + '" aria-label="Item">' +
+    return '<div class="si' + (st === 'READY' ? ' rdy' : '') + '" data-item="' + q + '"><div class="top">' + shopGrip(q) + '<input type="checkbox" data-c="shopChk" data-id="' + q + '"' + (i.checked ? ' checked' : '') + ' aria-label="Bought"><input class="nm" value="' + h(i.name) + '" data-c="shopName" data-id="' + q + '" aria-label="Item">' +
       (i.qty && !i.checked ? '<span class="tag">' + h(i.qty) + '</span>' : '') + '<button class="del" data-a="shopDel" data-id="' + q + '" aria-label="Delete">✕</button></div>' +
       '<input class="nt" placeholder="Add a note (brand, size, which shop…)" maxlength="200" value="' + h(i.note || '') + '" data-c="shopNote" data-id="' + q + '" aria-label="Note for ' + h(i.name) + '">' +
       (i.checked ? '<div class="more"><input class="in" placeholder="Qty (5 kg)" value="' + h(i.qty || '') + '" data-c="shopQty" data-id="' + q + '"><input class="in" inputmode="decimal" placeholder="Price" value="' + h(i.price || '') + '" data-c="shopPrice" data-id="' + q + '">' +
         sel('shopCat', q, nm('cat', i.cat), 'Category…') + sel('shopSub', q, nm('cat', i.sub), 'Sub-category…') + '</div>' +
         '<div class="hint"' + (st === 'SELECTED' ? '' : ' hidden') + '>Enter the price and category to check out.</div>' : '') + '</div>'; };
   return '<div class="shop-add"><input class="in" id="shopNew" placeholder="Add item… (e.g. Rice 5 kg)" data-keep="shopnew" enterkeyhint="done"><button class="btn p" data-a="shopAdd">+ Add</button></div>' +
-    (items.map(row).join('') || '<div class="empty">Your list is empty. Add what you need to buy.</div>') +
+    (bycat.sorted ? '' : '<div class="shop-tools"><button class="btn s" data-a="shopSort">Sort by category</button></div>') +
+    '<div id="shopList">' + (items.map(row).join('') || '<div class="empty">Your list is empty. Add what you need to buy.</div>') + '</div>' +
     '<div class="bar" style="margin-top:12px"><button class="btn" data-a="shopHist">🧾 Shopping history' + (hist ? ' (' + hist + ')' : '') + '</button></div>' +
     '<div id="cobar">' + cobar(ready, total) + '</div>';
 },
@@ -41,6 +42,58 @@ pages.shopping = { title: 'Shopping List', render() {
     const bar = main.querySelector('#cobar'); if (bar) bar.innerHTML = cobar(ready, ready.reduce((a, i) => a + num(i.price), 0));
   } };
 const cobar = (ready, total) => (ready.length ? '<div class="cobar"><div class="m"><b>' + ready.length + ' item' + (ready.length > 1 ? 's' : '') + ' · ' + money(total) + '</b><small>ticked, priced and categorised</small></div><button class="btn" data-a="shopOut">Checkout</button></div>' : '');
+// ---- THE ORDER OF THE LIST (build 34): hold the grip of an item and drag it up or down — a finger, a mouse or a pen; on the
+// grip, ↑ and ↓ do the same. While it is dragged the item follows the finger, another steps aside once half of it is covered,
+// and the page scrolls near its top and bottom. The category of an item decides where it is put (actions.js); it is not shown here.
+// (data-keep: the grip keeps the focus when the page is redrawn, so ↑ ↓ can be pressed again and again)
+const shopGrip = q => '<button type="button" class="grip" data-keep="grip-' + q + '" title="Drag to change the order" aria-label="Change the order: drag, or press the up and down arrow keys"><svg width="14" height="18" viewBox="0 0 14 18" fill="currentColor" aria-hidden="true"><circle cx="4" cy="3" r="1.6"/><circle cx="10" cy="3" r="1.6"/><circle cx="4" cy="9" r="1.6"/><circle cx="10" cy="9" r="1.6"/><circle cx="4" cy="15" r="1.6"/><circle cx="10" cy="15" r="1.6"/></svg></button>';
+const siAt = (row, dir) => { const e = dir < 0 ? row.previousElementSibling : row.nextElementSibling; return e && e.classList.contains('si') ? e : null; };
+let drag = null;
+function dragTo(y) {
+  const d = drag, row = d.row; if (!row.isConnected) { dragEnd(false); return; }            // the page was redrawn under it (a sync)
+  d.y = y; const top = y - d.grab, bottom = top + d.h;                                       // where the finger holds the item
+  for (let n = 0; n < 300; n++) {                                                            // an item steps aside when the held one covers half of it
+    const next = siAt(row, 1), prev = siAt(row, -1); let r;
+    if (next && (r = next.getBoundingClientRect()) && bottom > r.top + r.height / 2) row.before(next);        // the OTHER item is moved: the one
+    else if (prev && (r = prev.getBoundingClientRect()) && top < r.top + r.height / 2) row.after(prev);       // held never leaves the page, so it keeps the finger
+    else break;
+    d.moved = true;
+  }
+  row.style.transform = ''; const b = d.box.getBoundingClientRect(), r = row.getBoundingClientRect();         // shown: inside the list, and between the top bar and the bottom menu
+  const lo = Math.max(b.top - 6, d.lo + 4), hi = Math.min(b.bottom - d.h + 6, d.hi - d.h - 4);
+  row.style.transform = 'translateY(' + Math.round(Math.max(lo, Math.min(hi, top)) - r.top) + 'px)';
+}
+function dragTick() { const d = drag; if (!d) return;                                        // the finger near the top bar or the bottom menu: the page scrolls, faster the nearer
+  const top = d.lo + 40, bot = d.hi - 70, v = d.y < top ? -Math.min(18, 3 + (top - d.y) / 5) : d.y > bot ? Math.min(18, 3 + (d.y - bot) / 5) : 0;
+  if (v) { const y0 = window.scrollY; window.scrollBy(0, v); if (window.scrollY !== y0) dragTo(d.y); }
+  d.raf = requestAnimationFrame(dragTick); }
+function dragEnd(save) { const d = drag; if (!d) return; drag = null; cancelAnimationFrame(d.raf);
+  document.body.classList.remove('sorting'); d.row.classList.remove('drag'); d.row.style.transform = '';
+  if (!d.moved || !d.row.isConnected) return;
+  if (save) { const next = siAt(d.row, 1), r = A.shopMove(d.row.dataset.item, next ? next.dataset.item : ''); if (r.error) toast(r.error, true); }
+  render(); }
+document.addEventListener('pointerdown', e => {
+  const g = e.target.closest && e.target.closest('#shopList .si .grip'); if (!g || drag || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  const row = g.closest('.si'), box = row.parentNode; if (box.querySelectorAll('.si').length < 2) return;
+  e.preventDefault();
+  const a = document.activeElement; if (a && a !== document.body && a !== g) a.blur();      // a name or a price still being typed is saved first
+  try { g.setPointerCapture(e.pointerId); } catch (x) { /* an old browser: the document still hears the moves */ }
+  const rr = row.getBoundingClientRect(), bar = $('#top').getBoundingClientRect(), tabs = $('#tabs').getBoundingClientRect();
+  drag = { pid: e.pointerId, row, box, y: e.clientY, grab: e.clientY - rr.top, h: rr.height, lo: Math.max(0, bar.bottom), hi: tabs.height ? tabs.top : window.innerHeight, moved: false, raf: 0 };
+  row.classList.add('drag'); document.body.classList.add('sorting'); drag.raf = requestAnimationFrame(dragTick);
+});
+document.addEventListener('pointermove', e => { if (drag && e.pointerId === drag.pid) { e.preventDefault(); dragTo(e.clientY); } });
+document.addEventListener('pointerup', e => { if (drag && e.pointerId === drag.pid) dragEnd(true); });
+document.addEventListener('pointercancel', e => { if (drag && e.pointerId === drag.pid) dragEnd(false); });
+document.addEventListener('contextmenu', e => { if (drag || (e.target.closest && e.target.closest('#shopList .si .grip'))) e.preventDefault(); });      // a long press on the grip is a drag, not a menu
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && drag) { dragEnd(false); return; }
+  const g = (e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.target.closest && e.target.closest('#shopList .si .grip'); if (!g) return;
+  e.preventDefault(); const id = g.closest('.si').dataset.item, L = A.shopList(), k = L.findIndex(x => x.id === id), to = e.key === 'ArrowUp' ? L[k - 1] : L[k + 2];
+  if (k < 0 || (e.key === 'ArrowUp' ? !k : k === L.length - 1)) return;
+  const r = A.shopMove(id, to ? to.id : ''); if (r.error) toast(r.error, true);            // the page is redrawn; the grip keeps the focus (data-keep)
+});
+acts.shopSort = () => { const r = A.shopSortByCat(); if (r.error) toast(r.error, true); else if (r.moved) toast('Sorted by category ✓'); };
 function addShop() { const el = $('#shopNew'), name = el.value.trim(); if (!name) { el.focus(); return; }
   el.value = ''; el.focus();                                  // the box is free for the next item at once
   const r = A.shopAdd(name, ''); if (r.error) { el.value = name; toast(r.error, true); return; }

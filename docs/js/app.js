@@ -63,13 +63,14 @@ acts.refresh = async () => {
 };
 acts.syncTap = acts.refresh;
 // Pull down to refresh (touch screens): from the top of a page, with no sheet open — the same Refresh as the button.
+// (Not from a grip — the handle that drags an item of the Shopping List: that pull is a drag. Build 34.)
 // The browser's own pull-to-reload is switched off in the CSS: a short or accidental pull must not load the app again,
 // and the app's own Refresh saves and syncs first and comes back on the same page.
 { const ind = document.createElement('div'); ind.id = 'ptr'; ind.setAttribute('aria-hidden', 'true'); ind.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.13-9.36L23 10"/></svg>'; document.body.appendChild(ind);
   let x0 = 0, y0 = null, pulling = false; const NEED = 64;
   const atTop = () => (document.scrollingElement || document.documentElement).scrollTop <= 0;
   const reset = () => { ind.classList.remove('on', 'go', 'drag'); ind.style.transform = ''; pulling = false; };
-  addEventListener('touchstart', e => { y0 = e.touches.length === 1 && atTop() && !layersOpen() && !$('#app').hidden && !refreshing && !e.target.closest('input,textarea,select,#sres') ? e.touches[0].clientY : null; x0 = e.touches[0].clientX; pulling = false; }, { passive: true });
+  addEventListener('touchstart', e => { y0 = e.touches.length === 1 && atTop() && !layersOpen() && !$('#app').hidden && !refreshing && !e.target.closest('input,textarea,select,#sres,.grip') ? e.touches[0].clientY : null; x0 = e.touches[0].clientX; pulling = false; }, { passive: true });
   addEventListener('touchmove', e => { if (y0 == null) return; const dy = e.touches[0].clientY - y0, dx = Math.abs(e.touches[0].clientX - x0);
     if (!pulling) { if (dy < -6 || dx > 14 || !atTop()) { y0 = null; return; } if (dy < 14 || dy < dx * 1.5) return; pulling = true; ind.classList.add('on', 'drag'); }      // a sideways swipe (the period chips) or a scroll is not a pull
     const p = Math.max(0, Math.min((dy - 14) * 0.55, 96)); ind.classList.toggle('go', p >= NEED); ind.style.transform = 'translate(-50%,' + p + 'px) rotate(' + Math.round(p * 3.2) + 'deg)'; }, { passive: true });

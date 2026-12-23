@@ -493,6 +493,42 @@ export function saveTax(v) { setSetting('tax', v || {}); return ok(); }
 
 // ------------------------------------------------------------------ shopping list
 export function shopStatus(it) { if (it.st === 'P') return 'PURCHASED'; if (!it.checked) return 'DRAFT'; return num(it.price) > 0 && it.cat ? 'READY' : 'SELECTED'; }
+// THE ORDER OF THE LIST (build 34). Each item carries `sort`; the list is shown by it, smallest first. The user's own order:
+//   · shopMove(id, beforeId)   the item was dragged: it goes just before `beforeId` ('' = to the end). Only this item is written —
+//                              its number becomes the middle of its two new neighbours — so two devices sorting at once still agree.
+//   · by category, by itself   an item that is not ticked yet and gets a category (a new item whose name was bought before gets the
+//                              category of that time) goes just under the last item of that category. A ticked item never moves by
+//                              itself: at the shop the row being priced must stay under the finger.
+//   · shopSortByCat()          the whole list by category: the categories in the order they first appear in the list, their items in
+//                              the order they have, and the items with no category last. Dragging stays free afterwards.
+export const shopList = () => list('shop').filter(i => i.st !== 'P').sort((a, b) => num(a.sort) - num(b.sort) || (a.id < b.id ? -1 : 1));
+const shopGap = (lo, hi) => (lo === null ? (hi === null ? 1 : hi - 1) : hi === null ? lo + 1 : hi - lo > 1e-6 ? (lo + hi) / 2 : null);
+// the number that puts `id` just before `beforeId`; when two neighbours have no room left between them, the list is numbered again
+function shopSlot(id, beforeId) {
+  const L = shopList().filter(x => x.id !== id); let k = beforeId ? L.findIndex(x => x.id === beforeId) : L.length; if (k < 0) k = L.length;
+  const s = shopGap(k ? num(L[k - 1].sort) : null, k < L.length ? num(L[k].sort) : null); if (s !== null) return s;
+  L.forEach((x, n) => { const want = n + 1 + (n >= k ? 1 : 0); if (num(x.sort) !== want) patch('shop', x.id, { sort: want }); });
+  return k + 1;
+}
+export function shopMove(id, beforeId) {
+  const it = get('shop', id); if (!it) return err('Item not found (it may have been deleted on another device)');
+  if (it.st === 'P') return err('This item was already purchased');
+  beforeId = beforeId || ''; if (beforeId === id) return ok({ moved: false });
+  if (beforeId) { const b = get('shop', beforeId); if (!b || b.st === 'P') beforeId = ''; }                 // it was bought or deleted meanwhile: the end
+  const L = shopList(), k = L.findIndex(x => x.id === id), next = L[k + 1];
+  if ((next ? next.id : '') === beforeId) return ok({ moved: false });                                      // dropped where it was
+  return batch(() => ok({ moved: true, item: patch('shop', id, { sort: shopSlot(id, beforeId) }) }));
+}
+// the list in category order (see above): the ids, and whether that is the order it has now
+export function shopCatOrder() {
+  const L = shopList(), seen = [], by = {}; L.forEach(i => { if (!i.cat) return; if (!by[i.cat]) { by[i.cat] = []; seen.push(i.cat); } by[i.cat].push(i.id); });
+  const ids = [].concat.apply([], seen.map(c => by[c])).concat(L.filter(i => !i.cat).map(i => i.id));
+  return { ids, sorted: ids.every((x, n) => x === L[n].id) };
+}
+export function shopSortByCat() {
+  const o = shopCatOrder(); if (o.sorted) return ok({ moved: 0 });
+  return batch(() => { let moved = 0; o.ids.forEach((x, n) => { if (num(get('shop', x).sort) !== n + 1) { patch('shop', x, { sort: n + 1 }); moved++; } }); return ok({ moved }); });
+}
 const clip = (s, n) => str(s).replace(/\s+/g, ' ').slice(0, n);
 export function shopAdd(name, note) {
   name = clip(name, 80); if (!name) return err('Enter an item name');
@@ -511,6 +547,12 @@ export function shopUpdate(id, p) {
   if (p.price !== undefined) { if (p.price === '' || p.price === null) u.price = ''; else { u.price = r2(p.price); if (!(u.price > 0) || u.price > 1e9) return err('Enter a valid price'); } }
   if (p.cat !== undefined) { if (p.cat) { const c = get('cat', p.cat); if (!c || c.type !== 'expense' || c.parent) return err('Unknown expense category'); } u.cat = p.cat || ''; if (p.sub === undefined && u.cat !== it.cat) u.sub = ''; }
   if (p.sub !== undefined) { if (p.sub) { const s = get('cat', p.sub), cat = u.cat !== undefined ? u.cat : it.cat; if (!s || !s.parent) return err('Unknown sub-category'); if (s.parent !== cat) u.cat = s.parent; } u.sub = p.sub || ''; }
+  // by category, by itself: not ticked, a category it did not have, and not already beside an item of that category
+  if (u.cat && u.cat !== it.cat && !(u.checked !== undefined ? u.checked : it.checked)) {
+    const L = shopList(), k = L.findIndex(x => x.id === id), same = x => !!x && x.cat === u.cat;
+    if (!same(L[k - 1]) && !same(L[k + 1])) { const rest = L.filter(x => x.id !== id); let last = -1; rest.forEach((x, n) => { if (x.cat === u.cat) last = n; });
+      if (last >= 0) return batch(() => { u.sort = shopSlot(id, rest[last + 1] ? rest[last + 1].id : ''); return ok({ item: patch('shop', id, u) }); }); }
+  }
   return ok({ item: patch('shop', id, u) });
 }
 export function shopDelete(id) { const it = get('shop', id); if (!it) return ok(); if (it.st === 'P') return err('Purchased items stay in Shopping History'); remove('shop', id); return ok(); }
