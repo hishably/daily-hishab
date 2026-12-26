@@ -64,3 +64,7 @@ export function dateRange(period, now = new Date()) {
 export const byDateDesc = (a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : (a.at || '') < (b.at || '') ? 1 : (a.at || '') > (b.at || '') ? -1 : a.id < b.id ? 1 : -1);
 export const byDateAsc = (a, b) => -byDateDesc(a, b);
 export const sum = (list, f) => r2(list.reduce((t, x) => t + num(f(x)), 0));
+// CASH FIRST (build 36). Wherever accounts are listed — a box to choose from, the Accounts page, the Dashboard's account
+// list, a report, the Excel file — Cash comes first: the account named "Cash", then any other account of kind Cash, then the
+// others in the order that list has. cashRank is the first key of every sort of accounts; store.list('acc') applies it.
+export const cashRank = a => (a && a.type === 'cash' ? (String(a.name || '').trim().toLowerCase() === 'cash' ? 0 : 1) : 2);

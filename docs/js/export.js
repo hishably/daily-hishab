@@ -6,7 +6,7 @@
 // The file is made by xlsx.js. The button and the form are in pages2.js (acts.xlsx).
 import { balances, owed, typeLabel, giftKind, isLive, projectTotals, rateOf } from './ledger.js';
 import { cardOverview } from './cards.js';
-import { num, r2, MAIN } from './util.js';
+import { num, r2, MAIN, cashRank } from './util.js';
 
 const H = v => ({ v, s: 'h' }), Bd = v => ({ v, s: 'b' }), T = v => ({ v, s: 't' }), U = v => ({ v, s: 'u' });
 const M = v => ({ v: r2(num(v)), s: 'm' }), MB = v => ({ v: r2(num(v)), s: 'M' }), N = v => ({ v: num(v), s: 'n' }), Dt = v => ({ v: v || '', s: 'd' });
@@ -26,7 +26,7 @@ export function dataSheets(B, D, o) {
 
   // ---- Accounts
   const cards = {}; cardOverview(B, D, o.today).forEach(c => { cards[c.id] = c; });
-  const accs = all('acc').sort((x, y) => (x.type === 'cc' ? 1 : 0) - (y.type === 'cc' ? 1 : 0) || byName(x, y)); let tb = 0;
+  const accs = all('acc').sort((x, y) => (x.type === 'cc' ? 1 : 0) - (y.type === 'cc' ? 1 : 0) || cashRank(x) - cashRank(y) || byName(x, y)); let tb = 0;
   sheets.push({ name: 'Accounts', freeze: 1, filter: true, rows: [['Account', 'Type', 'Currency', 'Balance', 'Balance in ' + cur, 'Status', 'Card limit', 'Card outstanding', 'Payable this month', 'Payable next month'].map(H)]
     .concat(accs.map(a => { const c = String(a.cur || 'BDT').toUpperCase(), code = c === 'BDT' ? cur : c, bal = D.acc[a.id] || 0, inMain = c === 'BDT' ? bal : bal * rateOf(B, c), k = cards[a.id]; tb += inMain;
       return [a.name, ACC_KIND[a.type] || a.type, code, M(bal), M(inMain), a.st === 'Inactive' ? 'Hidden' : 'Active', k && k.limit ? M(k.limit) : '', k ? M(k.outstanding) : '', k ? M(k.bill.remaining) : '', k ? M(k.bill.next) : '']; }),

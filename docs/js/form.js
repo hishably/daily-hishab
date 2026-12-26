@@ -38,6 +38,15 @@ export function kindSheet(o) {
 }
 const ACC_KIND = { cash: 'Cash', bank: 'Bank', mfs: 'Mobile banking', wallet: 'Wallet', cc: 'Credit card' };
 
+// CASH TO START WITH (build 35). Where a new entry — or the checkout of the Shopping List — asks for an account, the box opens
+// on Cash and the user changes it when another account was used. Cash = the account of kind Cash, in use, in the main currency;
+// with several, the one named "Cash", else the first. A book with no such account: the box opens empty, as before.
+// In the entry form this is for the everyday types only (CASH_FIRST). It is NOT for:
+//   · a new loan, investment, deposit or FDR — there an empty account means "no cash moved", so it must stay a choice;
+//   · a deposit / FDR withdrawal and interest — that money comes into a bank account;
+//   · an opening balance and an adjustment — they are about one account, and the wrong one is a wrong balance.
+export const cashAcc = () => { const L = list('acc').filter(a => a.type === 'cash' && a.st !== 'Inactive' && (a.cur || 'BDT') === 'BDT'); return (L.find(a => String(a.name || '').trim().toLowerCase() === 'cash') || L[0] || {}).id || ''; };
+const CASH_FIRST = ['income', 'expense', 'gift', 'transfer', 'loan_repay_received', 'loan_repay_paid', 'pay_bill', 'make_payment', 'receive_payment', 'advance_payment', 'profit_received', 'capital_withdrawal'];
 export const accOpts = filter => list('acc').filter(a => a.st !== 'Inactive' && (!filter || filter(a))).map(a => ({ id: a.id, label: a.name, sub: (ACC_KIND[a.type] || a.type) + ((a.cur || 'BDT') !== 'BDT' ? ' · ' + a.cur : '') }));
 export const personOpts = () => list('ppl').filter(p => p.st !== 'Inactive').map(p => ({ id: p.id, label: p.name, sub: p.type === 'Business' ? 'business' : p.type === 'Organization' ? 'organization' : '' })).sort((a, b) => a.label.localeCompare(b.label));
 export const catOpts = type => list('cat').filter(c => c.type === type && !c.parent).map(c => ({ id: c.id, label: c.name }));
@@ -320,6 +329,13 @@ export function openEntry(pre = {}) {
     if (mustAlloc()) { if (!v.alloc) { alAuto = true; set('alloc', true); if (!v.al_cat && paying()) { v.al_cat = v.cat; v.al_sub = v.sub; } alFill(F); } }
     else if (alAuto && v.alloc) { alAuto = false; set('alloc', false); } };
   alSync(null); v.al_new = alOn() ? alRest() : '';
+  // Cash to start with (see cashAcc). cashOn: the account in the box is still the one the form put there — the user has not
+  // chosen. While it is, a change of type puts Cash in (an everyday type; in a transfer, "From account") or takes it out
+  // again (the other types). An entry being edited, and a form opened on an account, keep what they have.
+  let cashOn = !edit && !pre.acc && !pre.from;
+  const cashSet = () => { if (!cashOn) return; const c = CASH_FIRST.indexOf(t()) >= 0 ? cashAcc() : '';
+    if (isTr()) { v.acc = ''; v.from = c && c !== v.to ? c : ''; } else { v.from = ''; v.acc = c; } };
+  cashSet();
   let lastAcc = v.acc;
   form({
     title: edit ? 'Edit Entry' : 'Add Entry', submit: edit ? 'Save Edit' : 'Save', values: v, focus: edit ? 'reason' : 'amount',
@@ -440,9 +456,11 @@ export function openEntry(pre = {}) {
         if (t() !== 'expense') { v.credit = false; v.ek = 'paid'; } if (bdtOnly()) v.cur = 'BDT'; v.cat = ''; v.sub = '';
         v.link = edit && LINKED.indexOf(t()) >= 0 && t() === edit.type ? edit.link : '';            // back on its own type: its own loan / deposit again
         if (isTr() && !v.from && v.acc) v.from = v.acc; else if (!isTr() && !v.acc && v.from) v.acc = v.from;    // the account follows to and from a transfer
+        cashSet();
         if (isSp() && v.acc && accCur(B, v.acc) !== 'BDT') v.acc = '';
         lastAcc = v.acc;
       }
+      if (k === 'acc' || k === 'from') cashOn = false;                                                // the user has chosen: it is theirs from here on
       if (k === 'ek') { v.credit = v.ek === 'credit'; k = 'credit'; }
       if (k === 'credit' && v.credit) v.cur = 'BDT';
       // a tick box taken off empties what was behind it; an entry about a person has the person box open

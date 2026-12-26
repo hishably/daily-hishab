@@ -6,8 +6,8 @@ import { balances, periodSummary, incomeRows, expenseRows, projectTotals, unassi
 import { EMI_MONTHS, installment, firstBill, cardOverview } from './cards.js';
 import { curFYStart, fyLabel } from './tax.js';
 import { HEADS, taxCalc, taxReport, taxReportHtml, taxReportFile, REPORT_CSS } from './taxreport.js';
-import { num, r2, money, units, today, niceDate, shortDate, byDateDesc, parseAmount, dateRange, isDate, MAIN } from './util.js';
-import { accOpts, personOpts, prjOpts, catOpts, subOpts, personForm, projectForm, investmentForm, categoryForm, accountForm, quickCat, catAdd } from './form.js';
+import { num, r2, money, units, today, niceDate, shortDate, byDateDesc, parseAmount, dateRange, isDate, MAIN, cashRank } from './util.js';
+import { accOpts, cashAcc, personOpts, prjOpts, catOpts, subOpts, personForm, projectForm, investmentForm, categoryForm, accountForm, quickCat, catAdd } from './form.js';
 import { nm, txRow, qs, partyRow, partyBal, accCard } from './pages.js';
 import * as ads from './ads.js';
 import { shopSaved } from './share.js';
@@ -122,7 +122,7 @@ acts.shopOut = () => {
   const emiFee = v => { if (v.efeeType !== 'pct') return num(v.efee); const s0 = base(v); return s0 ? r2(s0.totalBdt * num(v.efee) / 100) : 0; };
   const spec = v => Object.assign(raw(v), { fee: feeOf(v), emi: v.emiOn && isCard(v) && v.type === 'paid' ? { months: v.months, rate: num(v.erate), fee: emiFee(v) } : null });
   form({ title: 'Checkout — ' + ids.length + ' item' + (ids.length > 1 ? 's' : ''), submit: 'Confirm & Save', batch: null,
-    values: { type: 'paid', date: today(), cur: 'BDT', rate: '', dType: 'amount', discount: '', paid: '', acc: '', person: '', emiOn: false, months: '6', erate: '', efeeType: 'amt', efee: '', feeOn: false, feeType: 'amt', fee: '', feeCat: (list('cat').find(c => c.name === A.FEE_CAT && c.type === 'expense') || {}).id || '', prj: '', ref: '', note: '', bid: '' },
+    values: { type: 'paid', date: today(), cur: 'BDT', rate: '', dType: 'amount', discount: '', paid: '', acc: cashAcc(), person: '', emiOn: false, months: '6', erate: '', efeeType: 'amt', efee: '', feeOn: false, feeType: 'amt', fee: '', feeCat: (list('cat').find(c => c.name === A.FEE_CAT && c.type === 'expense') || {}).id || '', prj: '', ref: '', note: '', bid: '' },
     fields: [
       { k: 'type', label: 'How did you pay?', type: 'seg', opts: [['paid', 'Fully paid'], ['partial', 'Partly paid'], ['credit', 'On credit (বাকি)']] },
       { k: 'date', label: 'Purchase date', type: 'date', half: true, req: true },
@@ -225,7 +225,7 @@ function reportHtml(id, rng) {
   if (id === 'bud') { const m = dateRange('month'), sp = spentByCat(m.from, m.to), rows = list('cat').filter(c => c.type === 'expense' && num(c.budget) > 0).map(c => { const s = sp[c.id] || 0, pct = Math.round(s / c.budget * 100); return '<div class="bd"><div class="h"><span>' + h(c.name) + ' (' + pct + '%)</span><span class="b ' + (s > c.budget ? 'neg' : '') + '">' + money(s) + ' / ' + money(c.budget) + '</span></div><div class="prog"><i style="width:' + Math.min(100, pct) + '%;background:' + (s > c.budget ? 'var(--rd)' : 'var(--pr)') + '"></i></div></div>'; }).join('');
     return card('Budget vs actual — this month', rows || '<div class="empty">No budgets set. Open Categories, tap a category and enter a monthly budget.</div>'); }
   if (id === 'acc') { const accs = list('acc').filter(a => a.st !== 'Inactive' || D.acc[a.id]), isBdt = a => String(a.cur || 'BDT').toUpperCase() === 'BDT';
-    const group = (title, f, total) => { const g = accs.filter(f).sort((x, y) => Math.abs(D.acc[y.id] || 0) * rateOf(B, y.cur || 'BDT') - Math.abs(D.acc[x.id] || 0) * rateOf(B, x.cur || 'BDT')); return g.length ? '<div class="sec"><span>' + title + '</span><span class="' + (total < 0 ? 'neg' : '') + '">' + money(total) + '</span></div><div class="stack">' + g.map(a => accCard(a, D.acc[a.id] || 0, B)).join('') + '</div>' : ''; };
+    const group = (title, f, total) => { const g = accs.filter(f).sort((x, y) => cashRank(x) - cashRank(y) || Math.abs(D.acc[y.id] || 0) * rateOf(B, y.cur || 'BDT') - Math.abs(D.acc[x.id] || 0) * rateOf(B, x.cur || 'BDT')); return g.length ? '<div class="sec"><span>' + title + '</span><span class="' + (total < 0 ? 'neg' : '') + '">' + money(total) + '</span></div><div class="stack">' + g.map(a => accCard(a, D.acc[a.id] || 0, B)).join('') + '</div>' : ''; };
     return two(['Available (' + MAIN.sym.trim() + ')', money(b.liquid)], ['Foreign wallets', '≈ ' + money(b.foreignBdt)]) + (b.cc ? two(['Credit card due', money(-b.cc), b.cc < 0 ? 'neg' : ''], ['Accounts', accs.length]) : '') +
       group('Cash, bank &amp; mobile', a => a.type !== 'cc' && isBdt(a), b.liquid) + group('Foreign wallets', a => a.type !== 'cc' && !isBdt(a), b.foreignBdt) + group('Credit cards', a => a.type === 'cc', b.cc) || '<div class="empty">No accounts yet</div>'; }
   // party balances: the totals, then everyone with an open balance (largest first), then the settled ones

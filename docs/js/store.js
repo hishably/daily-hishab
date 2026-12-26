@@ -4,6 +4,7 @@
 // A deleted record stays as a small marker {id, u, d:1} so the deletion reaches the other devices.
 // Merging two copies = for each record keep the one changed last. Balances are never stored (see ledger.js),
 // so two devices adding entries at the same time can never leave a wrong balance behind.
+import { cashRank } from './util.js';
 import { derive } from './ledger.js';
 
 export const COLLS = ['tx', 'acc', 'ppl', 'cat', 'prj', 'inv', 'dep', 'fdr', 'loan', 'shop', 'shopb', 'emi', 'usr', 'set'];
@@ -25,7 +26,7 @@ function touched(localChange) { S.rev++; if (localChange) setLocal('unsynced', (
 
 export function getD() { if (cacheRev !== S.rev) { cacheD = derive(S.B); cacheRev = S.rev; } return cacheD; }
 export const get = (coll, id) => { const r = S.B[coll][id]; return r && !r.d ? r : null; };
-export function list(coll) { const o = S.B[coll], out = []; for (const k in o) if (!o[k].d) out.push(o[k]); return out; }
+export function list(coll) { const o = S.B[coll], out = []; for (const k in o) if (!o[k].d) out.push(o[k]); return coll === 'acc' ? out.sort((x, y) => cashRank(x) - cashRank(y)) : out; }      // accounts: Cash first (util.cashRank), the others as they are
 export const setting = (key, dflt) => { const r = S.B.set[key]; return r && !r.d && r.v !== undefined ? r.v : dflt; };
 
 export function put(coll, rec) { rec.u = nextU(); S.B[coll][rec.id] = rec; mark(coll, rec); touched(true); return rec; }

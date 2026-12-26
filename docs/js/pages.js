@@ -4,7 +4,7 @@ import * as A from './actions.js';
 import { pages, acts, inputs, h, sheet, ask, menu, form, toast, render, kpi, kv, breakdown, periodBar, range, paged, pref, setPref, showPage, view, choose, ic, ico, avatar, greeting, hue, bcard } from './ui.js';
 import { balances, periodSummary, incomeRows, expenseRows, projectProfits, accMoves, accCur, symOf, rateOf, typeLabel, isLive, INCOME_TYPES, standing, owed, personStatement, srcLabel, savingGain, giftKind, isHeld, isRelease } from './ledger.js';
 import { cardOverview, EMI_MONTHS, installment } from './cards.js';
-import { num, r2, money, units, today, niceDate, shortDate, byDateDesc, byDateAsc, lc, MAIN } from './util.js';
+import { num, r2, money, units, today, niceDate, shortDate, byDateDesc, byDateAsc, lc, MAIN, cashRank } from './util.js';
 import { openEntry, accountForm, personForm, prjOpts, setoffForm, goShop } from './form.js';
 import './share.js';                       // the Share button of a person's page (acts.sharePerson)
 
@@ -201,7 +201,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && bal
 acts.dashAcc = () => {
   const B = S.B, D = getD(), b = balances(B, D), cur = (dashAcc() || {}).id || '', amt = v => (balOn ? v : MASK);
   choose({ title: 'Account on the Dashboard', cur, ph: 'Search accounts',
-    items: [{ id: '', label: 'All accounts', sub: 'Available Balance — cash, bank & mobile', ico: ico('wallet'), right: amt(money(b.liquid)) }].concat(list('acc').filter(a => a.st !== 'Inactive').sort((x, y) => (x.type === 'cc') - (y.type === 'cc') || x.name.localeCompare(y.name))
+    items: [{ id: '', label: 'All accounts', sub: 'Available Balance — cash, bank & mobile', ico: ico('wallet'), right: amt(money(b.liquid)) }].concat(list('acc').filter(a => a.st !== 'Inactive').sort((x, y) => (x.type === 'cc') - (y.type === 'cc') || cashRank(x) - cashRank(y) || x.name.localeCompare(y.name))
       .map(a => ({ id: a.id, label: a.name, sub: accSub(a), ico: accIco(a), right: amt(units(D.acc[a.id] || 0, symOf(B, a.cur || 'BDT').trim())) }))),
     onPick: id => { try { localStorage.setItem('dh_dash_acc', id); } catch (e) { /* ignore */ } render(); } });
 };
