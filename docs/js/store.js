@@ -7,7 +7,7 @@
 import { cashRank } from './util.js';
 import { derive } from './ledger.js';
 
-export const COLLS = ['tx', 'acc', 'ppl', 'cat', 'prj', 'inv', 'dep', 'fdr', 'loan', 'shop', 'shopb', 'emi', 'usr', 'set'];
+export const COLLS = ['tx', 'acc', 'ppl', 'cat', 'prj', 'inv', 'dep', 'fdr', 'dps', 'ins', 'sec', 'loan', 'shop', 'shopb', 'emi', 'usr', 'set'];      // dps, ins: build 37 · sec: build 38
 export const FORMAT = 'daily-hishab-book';
 const empty = () => { const B = {}; COLLS.forEach(c => { B[c] = {}; }); return B; };
 

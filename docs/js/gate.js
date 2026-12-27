@@ -9,6 +9,7 @@ import * as ads from './ads.js';
 import * as Billing from './billing.js';
 import { $, h, showPage, initHistory, closeAll, paintMe, avatar, pages, toast, view } from './ui.js';
 import { keyForm, openImport } from './settings.js';
+import { lang } from './i18n.js';
 
 const CFG = () => globalThis.DH_CONFIG || {}, num0 = x => +x || 0;
 const gate = () => $('#gate');
@@ -22,6 +23,8 @@ function enterApp() {
   setMain(setting('mainCur')); paintMe(Acc.me()); if (pages.dashboard && pages.dashboard.leave) pages.dashboard.leave();      // balances start hidden every time the app is opened or unlocked
   if (!started) { started = true; initHistory(); }
   A.emiSync();
+  // the basic categories: a book made before they were there gets the ones it lacks — once (actions.js: BASIC_CATS)
+  if (A.basicCatsDue()) A.addBasicCategories(lang(), true);
   showPage('dashboard', null, true); ads.zone('dashboard');
   // after a Refresh (app.js loads the app again): back on the page that was open — it had been opened already, so its
   // gate is not asked again — and say how the refresh went
@@ -105,7 +108,7 @@ const G = {
     btn.disabled = true; err('');
     if (key) { try { const r = await Acc.activate(key); if (r.error) { btn.disabled = false; return err(r.error); } } catch (e) { btn.disabled = false; return err(e.message); } }
     else if (sync.configured() && Acc.plan() !== 'pro' && (CFG().FREE_PLAN === false || ((CFG().ADS || {}).FREE_APP_ONLY && !Acc.inApp()))) { btn.disabled = false; return err(CFG().FREE_PLAN === false ? 'Enter your License Key' : 'The Free plan works inside the Android app. Enter a License Key to use it here.'); }
-    A.createBook(name + '’s book', !old);
+    A.createBook(name + '’s book', !old, lang());
     const r = await Acc.createOwner(name, pin); if (r.error) { btn.disabled = false; return err(r.error); }
     await flush(); if (old) sessionStorage.setItem('dh_after', 'import');
     sync.scheduleSync(300); route();

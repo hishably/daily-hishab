@@ -1,10 +1,10 @@
 // Daily Hishab — everything in the book as the tabs of one Excel file.
-//   dataSheets(B, D, o)   the book itself: Summary, Entries, Accounts, People, Loans, Deposits & FDR, Investments, Projects,
-//                         Categories, Shopping, EMI plans — read from the entries, as the pages do
+//   dataSheets(B, D, o)   the book itself: Summary, Entries, Accounts, People, Loans, Deposits & FDR (with the DPSs), Insurance
+//                         (when there is a policy), Investments, Projects, Categories, Shopping, EMI plans — read from the entries, as the pages do
 //   reportSheet(name, period, root)   one report as a tab: it is read off the report exactly as the app draws it, so a
 //                         figure in the Excel file is the figure on the screen
 // The file is made by xlsx.js. The button and the form are in pages2.js (acts.xlsx).
-import { balances, owed, typeLabel, giftKind, isLive, projectTotals, rateOf } from './ledger.js';
+import { balances, owed, typeLabel, giftKind, isLive, projectTotals, rateOf, insLife, schedule, periodWords, SEC_KINDS, secKind, secUnits, couponSchedule } from './ledger.js';
 import { cardOverview } from './cards.js';
 import { num, r2, MAIN, cashRank } from './util.js';
 
@@ -43,15 +43,29 @@ export function dataSheets(B, D, o) {
     .concat(all('loan').sort((x, y) => (x.date || '') < (y.date || '') ? 1 : -1).map(l => { const d = D.loan[l.id] || { paid: 0, status: l.st || 'Active' }, left = d.status === 'Cancelled' ? 0 : Math.max(0, num(l.amount) - d.paid);
       return [l.name, l.type === 'received' ? 'Loan I took' : 'Loan I gave', nm('ppl', l.person), Dt(l.date), M(l.amount), M(d.paid), M(left), l.rate ? num(l.rate) : '', Dt(l.due), d.status]; })) });
 
-  // ---- Deposits & FDR
-  const sav = kind => all(kind).sort(byName).map(s => { const d = D[kind][s.id] || { principal: num(s.principal), status: s.st || 'Active' };
-    return [s.name, kind === 'fdr' ? 'FDR' : 'Deposit (DPS / savings)', s.bank || '', M(d.principal), s.rate ? num(s.rate) : '', Dt(s.opened), Dt(s.maturity), kind === 'fdr' || d.interest ? M(d.interest || 0) : '', d.status]; });
-  sheets.push({ name: 'Deposits & FDR', freeze: 1, filter: true, rows: [['Name', 'Kind', 'Bank', 'Principal (' + cur + ')', 'Rate % a year', 'Opened', 'Maturity', 'Interest received', 'Status'].map(H)].concat(sav('dep'), sav('fdr')) });
+  // ---- Deposits & FDR — and the DPSs, with their scheme (the last four columns)
+  const sav = kind => all(kind).sort(byName).map(s => { const d = D[kind][s.id] || { principal: num(s.principal), status: s.st || 'Active', n: 0 }, sc = kind === 'dps' ? schedule(s, d.n, o.today) : null;
+    return [s.name, kind === 'fdr' ? 'FDR' : kind === 'dps' ? 'DPS' : 'Deposit (savings)', s.bank || '', M(d.principal), s.rate ? num(s.rate) : '', Dt(s.opened), Dt(s.maturity), kind === 'fdr' || d.interest ? M(d.interest || 0) : '', d.status]
+      .concat(sc ? [num(s.inst) ? M(s.inst) : '', sc.per, N(d.n), sc.total ? N(sc.total) : '', d.status === 'Active' ? Dt(sc.next) : ''] : []); });
+  sheets.push({ name: 'Deposits & FDR', freeze: 1, filter: true, rows: [['Name', 'Kind', 'Bank', 'Principal (' + cur + ')', 'Rate % a year', 'Opened', 'Maturity', 'Interest received', 'Status'].concat(all('dps').length ? ['DPS instalment (' + cur + ')', 'Every', 'Instalments paid', 'Instalments in all', 'Next due'] : []).map(H)].concat(sav('dep'), sav('dps'), sav('fdr')) });
+
+  // ---- Insurance (only when there is a policy)
+  const pol = all('ins').sort(byName);
+  if (pol.length) sheets.push({ name: 'Insurance', freeze: 1, filter: true, rows: [['Policy', 'Kind', 'Company', 'Policy number', 'Sum assured (' + cur + ')', 'Premium (' + cur + ')', 'Every', 'Start', 'Maturity / expiry', 'Premiums paid (' + cur + ')', 'Premiums paid (number)', 'Received back', 'In net worth', 'Next premium due', 'Status'].map(H)]
+    .concat(pol.map(p => { const d = D.ins[p.id] || { paid: 0, got: 0, value: 0, n: 0, status: 'Active' }, sc = schedule(p, d.n, o.today);
+      return [p.name, insLife(p) ? 'Savings (life, endowment, pension)' : 'Protection only', p.company || '', p.no || '', num(p.sum) ? M(p.sum) : '', num(p.prem) ? M(p.prem) : '', periodWords(p) || 'once', Dt(p.opened), Dt(p.maturity), M(d.paid), N(d.n), M(d.got), M(d.value), d.status === 'Active' && num(p.prem) ? Dt(sc.next) : '', d.status === 'Active' ? 'Active' : 'Ended']; })) });
 
   // ---- Investments
   sheets.push({ name: 'Investments', freeze: 1, filter: true, rows: [['Investment', 'Capital (' + cur + ')', 'Gain (valuation)', 'Value', 'Profit received', 'Capital lost', 'Status'].map(H)]
     .concat(all('inv').sort(byName).map(v => { const d = D.inv[v.id] || { cap: 0, profit: 0 }, lost = D.invLoss && D.invLoss[v.id] ? D.invLoss[v.id].amount : 0, closed = v.st === 'Closed';
       return [v.name, M(d.cap), M(closed ? 0 : v.gain), M(closed ? 0 : d.cap + num(v.gain)), M(d.profit), lost ? M(lost) : '', v.st || 'Active']; })) });
+
+  // ---- Shares & Bonds (only when there is one)
+  const secs = all('sec').sort(byName);
+  if (secs.length) sheets.push({ name: 'Shares & Bonds', freeze: 1, filter: true, rows: [['Name', 'Kind', 'Code / number', 'Held at', 'Units', 'Cost (' + cur + ')', 'Cost of one', 'Market price of one', 'Price typed on', 'Worth today (' + cur + ')', 'Gain not yet sold', 'Profit on sales', 'Dividends & coupons', 'Rate % a year', 'Pays every', 'Maturity', 'Next coupon', 'Tax rebate', 'Status'].map(H)]
+    .concat(secs.map(p => { const d = D.sec[p.id] || { units: 0, cost: 0, value: 0, gain: 0, real: 0, income: 0, n: 0, status: 'Active' }, un = secUnits(p), sc = un ? null : couponSchedule(p, d.n, o.today);
+      return [p.name, (SEC_KINDS.find(k => k[0] === secKind(p)) || [])[1], p.code || '', p.broker || '', un && d.units ? N(d.units) : '', M(d.cost), un && d.units ? M(d.cost / d.units) : '', un && num(p.price) ? M(p.price) : '', un && num(p.price) ? Dt(p.pdate) : '', M(d.value), M(d.gain), M(d.real), M(d.income),
+        !un && num(p.rate) ? num(p.rate) : '', !un ? sc.per || 'at maturity' : '', !un ? Dt(p.maturity) : '', !un && d.cost > 0.004 ? Dt(sc.next) : '', p.rebate === false ? 'No' : 'Yes', d.status]; })) });
 
   // ---- Projects: in the period of the reports, and since the beginning
   const P = projectTotals(B, D, o.from, o.to), PA = projectTotals(B, D, '0000-01-01', '9999-12-31'), z = { inc: 0, cost: 0, chg: 0 };
@@ -81,7 +95,7 @@ export function dataSheets(B, D, o) {
     [H('Balances as of today'), H(cur)], ['Cash', M(b.cash)], ['Bank & mobile banking', M(b.bankMfs)]].concat(
     b.walletBdt ? [['Wallets in ' + cur, M(b.walletBdt)]] : [], b.otherBdt ? [['Other accounts', M(b.otherBdt)]] : [], [[Bd('Available balance'), MB(b.liquid)]],
     fx.map(c => ['Foreign wallets — ' + c + ' ' + r2(b.foreign[c]) + ' (≈ in ' + cur + ')', M(b.foreign[c] * rateOf(B, c))]),
-    [['Deposits', M(b.dep)], ['FDR', M(b.fdr)], ['Investments (valuation)', M(b.inv)], ['Receivable — owed to me', M(b.rec)], ['Payable — I owe', M(-b.pay)]], b.intPay > 0.004 ? [['Interest to give away (kept as payable)', M(-b.intPay)]] : [], [['Credit cards', M(b.cc)], [Bd('Net worth'), MB(b.netWorth)], [],
+    [['Deposits', M(b.dep)]], b.dps ? [['DPS', M(b.dps)]] : [], [['FDR', M(b.fdr)]], b.ins ? [['Insurance — premiums paid into savings policies', M(b.ins)]] : [], [['Investments (valuation)', M(b.inv)]], b.sec ? [['Shares & bonds (at today’s prices where typed)', M(b.sec)]] : [], [ ['Receivable — owed to me', M(b.rec)], ['Payable — I owe', M(-b.pay)]], b.intPay > 0.004 ? [['Interest to give away (kept as payable)', M(-b.intPay)]] : [], [['Credit cards', M(b.cc)], [Bd('Net worth'), MB(b.netWorth)], [],
       [H('Tabs in this file'), H('What is in it')]]);
   return { summary: sum, sheets };
 }

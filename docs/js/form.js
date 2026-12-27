@@ -2,15 +2,16 @@
 import { S, get, list, getD, setting } from './store.js';
 import * as A from './actions.js';
 import { form, toast, h, acts, sheet, ic, showPage, $ } from './ui.js';
-import { accCur, rateOf, symOf, currencies, standing, owed, duesByProject, typeLabel, INV_TYPES, isLive, OWNER, GIFT_KINDS, GIFT_OLD } from './ledger.js';
+import { accCur, rateOf, symOf, currencies, standing, owed, duesByProject, typeLabel, INV_TYPES, isLive, OWNER, GIFT_KINDS, GIFT_OLD, SAVINGS, SAVING_NAME, savingOf, insLife, periodOf, schedule, dueDate, SEC_KINDS, SEC_TYPES, secKind, secUnits, couponSchedule } from './ledger.js';
 import { num, r2, money, today, units, isDate, niceDate, MAIN } from './util.js';
 import * as ads from './ads.js';
 
-const SPECIAL = ['new_deposit', 'new_fdr', 'deposit_withdrawal', 'fdr_interest', 'loan_given', 'loan_received', 'loan_repay_received', 'loan_repay_paid'];
-const LINKED = ['deposit_withdrawal', 'fdr_interest', 'loan_repay_received', 'loan_repay_paid'];
+const SPECIAL = ['new_deposit', 'new_fdr', 'new_dps', 'deposit_add', 'deposit_withdrawal', 'fdr_interest', 'ins_premium', 'ins_claim', 'sec_buy', 'sec_sell', 'sec_income', 'loan_given', 'loan_received', 'loan_repay_received', 'loan_repay_paid'];
+const LINKED = ['deposit_add', 'deposit_withdrawal', 'fdr_interest', 'ins_premium', 'ins_claim', 'sec_buy', 'sec_sell', 'sec_income', 'loan_repay_received', 'loan_repay_paid'];
+const NEW_SAVING = ['new_deposit', 'new_fdr', 'new_dps'], INS_TYPES = ['ins_premium', 'ins_claim'];
 const PERSON_TYPES = ['add_receivable', 'add_payable', 'receive_payment', 'make_payment', 'advance_payment', 'pay_bill', 'loan_given', 'loan_received', 'new_investment', 'profit_received', 'capital_withdrawal', 'income', 'expense', 'gift'];
 const PERSON_REQ = ['add_receivable', 'add_payable', 'receive_payment', 'make_payment', 'loan_given', 'loan_received'];
-// THE TEN CHOICES of the + button and of the Type box of the entry form: id, name, a line about it, icon, colour, and the
+// THE CHOICES of the + button and of the Type box of the entry form (eleven since build 37: Insurance): id, name, a line about it, icon, colour, and the
 // entry types behind it — [type, its name on the pill; \u00a0 keeps the words in brackets on one line]. A choice with several
 // types shows them as pills under the Type box; it opens on the first one. "Shopping List" is not an entry: it opens the Shopping page.
 export const KINDS = [
@@ -20,8 +21,10 @@ export const KINDS = [
   { id: 'transfer', name: 'Transfer', sub: 'Between your accounts', ic: 'swap', c: '#2563EB', types: [['transfer', 'Transfer']] },
   { id: 'loan', name: 'Loans & Repayment', sub: 'Give, take or repay', ic: 'loan', c: '#D97706', types: [['loan_given', 'Loan Given'], ['loan_received', 'Loan Received'], ['loan_repay_received', 'Repayment Received'], ['loan_repay_paid', 'Repayment Paid']] },
   { id: 'bill', name: 'Bill & Payments', sub: 'Bills, dues, advances', ic: 'bill', c: '#7C3AED', types: [['pay_bill', 'Pay Bill'], ['make_payment', 'Make Payment (দিলাম)'], ['receive_payment', 'Receive Payment (পেলাম)'], ['advance_payment', 'Advance Payment'], ['add_payable', 'Add Payable (no\u00a0cash)'], ['add_receivable', 'Add Receivable (no\u00a0cash)']] },
-  { id: 'inv', name: 'Investment & Returns', sub: 'Put in, profit, take out', ic: 'trend', c: '#0D9488', types: [['new_investment', 'New Investment'], ['profit_received', 'Profit Received'], ['capital_withdrawal', 'Capital Withdrawal']] },
-  { id: 'dep', name: 'Deposits & FDR', sub: 'DPS, savings, FDR', ic: 'safe', c: '#4F46E5', types: [['new_deposit', 'New Deposit (DPS\u00a0/\u00a0Savings)'], ['new_fdr', 'New FDR'], ['deposit_withdrawal', 'Deposit / FDR Withdrawal'], ['fdr_interest', 'Interest Received']] },
+  { id: 'inv', name: 'Investment & Returns', sub: 'Business, shares, bonds, profit', ic: 'trend', c: '#0D9488', types: [['new_investment', 'New Investment'], ['profit_received', 'Profit Received'], ['capital_withdrawal', 'Capital Withdrawal'],
+    ['sec_buy', 'Buy Shares\u00a0/\u00a0Bonds'], ['sec_sell', 'Sell\u00a0/\u00a0Redeem'], ['sec_income', 'Dividend\u00a0/\u00a0Coupon']] },      // the last three: build 38
+  { id: 'dep', name: 'Deposits, DPS & FDR', sub: 'Open, add to, withdraw, interest', ic: 'safe', c: '#4F46E5', types: [['new_deposit', 'New Deposit (Savings)'], ['new_fdr', 'New FDR'], ['new_dps', 'New DPS'], ['deposit_add', 'Add Deposit\u00a0/\u00a0Instalment'], ['deposit_withdrawal', 'Withdrawal\u00a0/\u00a0Encash'], ['fdr_interest', 'Interest Received']] },
+  { id: 'ins', name: 'Insurance', sub: 'Premium, claim, maturity', ic: 'shield', c: '#0E7490', types: [['ins_premium', 'Pay Premium'], ['ins_claim', 'Claim\u00a0/\u00a0Maturity']] },
   { id: 'adj', name: 'Adjustment', sub: 'Negative balance accepted', ic: 'sliders', c: '#475569', types: [['adjustment', 'Adjustment (+/−)'], ['opening_balance', 'Opening Balance (+/−)']] },
   { id: 'shop', name: 'Shopping List', sub: 'Items to buy', ic: 'bag', c: '#0891B2', types: [] }];
 export const kindOf = type => KINDS.find(g => g.types.some(x => x[0] === type)) || KINDS[1];
@@ -42,8 +45,9 @@ const ACC_KIND = { cash: 'Cash', bank: 'Bank', mfs: 'Mobile banking', wallet: 'W
 // on Cash and the user changes it when another account was used. Cash = the account of kind Cash, in use, in the main currency;
 // with several, the one named "Cash", else the first. A book with no such account: the box opens empty, as before.
 // In the entry form this is for the everyday types only (CASH_FIRST). It is NOT for:
-//   · a new loan, investment, deposit or FDR — there an empty account means "no cash moved", so it must stay a choice;
+//   · a new loan, investment, deposit, FDR or DPS — there an empty account means "no cash moved", so it must stay a choice;
 //   · a deposit / FDR withdrawal and interest — that money comes into a bank account;
+//   · a deposit added, a DPS instalment, an insurance premium or claim, shares and bonds — a bank usually takes or pays those;
 //   · an opening balance and an adjustment — they are about one account, and the wrong one is a wrong balance.
 export const cashAcc = () => { const L = list('acc').filter(a => a.type === 'cash' && a.st !== 'Inactive' && (a.cur || 'BDT') === 'BDT'); return (L.find(a => String(a.name || '').trim().toLowerCase() === 'cash') || L[0] || {}).id || ''; };
 const CASH_FIRST = ['income', 'expense', 'gift', 'transfer', 'loan_repay_received', 'loan_repay_paid', 'pay_bill', 'make_payment', 'receive_payment', 'advance_payment', 'profit_received', 'capital_withdrawal'];
@@ -62,7 +66,7 @@ export function quickCat(type, parent, text, done) {
   toast((parent ? 'Sub-Category' : 'Category') + ' “' + String(text).trim() + '” added ✓'); done(r.id);
 }
 export const catAdd = type => ({ label: '+ Add Category', fn: (x, v, done) => quickCat(typeof type === 'function' ? type() : type, '', x, done) });
-const defaultFeeCat = () => { const c = list('cat').find(x => x.type === 'expense' && !x.parent && x.name === A.FEE_CAT); return c ? c.id : ''; };
+const defaultFeeCat = () => A.defaultFeeCatId();
 const fail = r => (r && r.error) || '';
 
 // ---------------------------------------------------------------- small "add" forms (also opened from inside the entry form)
@@ -107,6 +111,95 @@ export function investmentForm(name, done, id) {
     onSubmit: (v, FF) => { const r = x ? A.updateMaster('inv', id, { name: v.name, st: v.st }) : A.addInvestment(v); if (r.error) return r.error; FF.close(); toast(r.loss ? 'Closed — ' + money(r.loss) + ' counted as a loss' : 'Saved ✓'); if (done) done(r.id); } });
   if (x) F.L.onData = () => F.refresh();          // an entry edited from the list: the figures here follow
 }
+// HOW OFTEN a scheme is paid — a DPS instalment, an insurance premium. A box with the usual periods, and "Other…" for any
+// period: a number and a unit (every 10 days, every 4 months …). Kept on the record as every + unit (ledger.js: periodOf).
+const PER_DPS = [['1m', 'Month'], ['1w', 'Week'], ['2w', '2 weeks'], ['1d', 'Day'], ['3m', '3 months'], ['6m', '6 months'], ['1y', 'Year'], ['x', 'Other…']];
+const PER_INS = [['1y', 'Year'], ['6m', '6 months'], ['3m', '3 months'], ['1m', 'Month'], ['0', 'Once (single premium)'], ['x', 'Other…']];
+const PER_UNITS = [['d', 'days'], ['w', 'weeks'], ['m', 'months'], ['y', 'years']];
+const perKey = (r, list) => { const p = periodOf(r), k = p.every ? p.every + p.unit : '0'; return list.some(x => x[0] === k) ? k : 'x'; };
+const perVal = v => (v.per === 'x' ? { every: Math.round(num(v.evn)), unit: v.evu } : v.per === '0' ? { every: 0, unit: 'm' } : { every: parseInt(v.per, 10), unit: String(v.per).slice(-1) });
+// where a scheme stands, in words: "৳1,000 every month · 5 of 60 paid · next due 5 Jan 2027" (r: the record, o: its figures, a: the instalment)
+export function schemeLine(r, o, a) {
+  const s = schedule(r, o.n, today()), per = s.per;
+  return [a > 0 ? '<b>' + money(a) + '</b>' + (per ? ' every ' + per : ', paid once') : per ? 'Every ' + per : '', (o.n || s.total) && per ? o.n + (s.total ? ' of ' + s.total : '') + ' paid' : '',
+    s.done ? '<span class="pos">all paid</span>' : s.behind ? '<span class="neg"><b>' + s.behind + '</b> due and not paid' + (s.next ? ' since ' + niceDate(s.next) : '') + '</span>' : s.next ? 'next due <b>' + niceDate(s.next) + '</b>' : ''].filter(Boolean).join(' · ');
+}
+// AN INSURANCE POLICY (ledger.js: insLife). Its kind decides how its premiums are counted, so it is asked first and said in words.
+export function policyForm(name, done, id) {
+  const x = id ? get('ins', id) : null, B = S.B, was = x ? (x.st === 'Closed' ? 'Closed' : 'Active') : 'Active';
+  const v = { name: x ? x.name : name || '', kind: x ? (insLife(x) ? 'life' : 'general') : 'life', company: x ? x.company || '' : '', no: x ? x.no || '' : '', sum: x ? x.sum || '' : '', prem: x ? x.prem || '' : '',
+    per: x ? perKey(x, PER_INS) : '1y', evn: x && perKey(x, PER_INS) === 'x' ? periodOf(x).every : '', evu: x ? periodOf(x).unit : 'm', count: x ? x.count || '' : '', opened: x ? x.opened || today() : today(), maturity: x ? x.maturity || '' : '', paid: '', paidN: '', st: was };
+  const life = () => v.kind === 'life', used = () => !!x && getD().live.some(t => t.link === id);
+  form({ title: x ? 'Insurance — ' + x.name : 'Add insurance policy', values: v, focus: 'name',
+    fields: [{ k: 'name', label: 'Policy name', req: true, ph: 'e.g. Life policy — MetLife' },
+      { k: 'kind', label: 'Kind of policy', type: 'seg', opts: [['life', 'Savings (pays back)'], ['general', 'Protection only']],
+        hint: () => (used() ? 'It has entries, so the kind cannot be changed. ' : '') + (life() ? '<b>Life, endowment, pension.</b> A premium is money put away — not an expense. The premiums paid count in your net worth; what comes back beyond them is income.'
+          : '<b>Health, motor, fire, travel, term life.</b> Nothing comes back unless there is a claim, so each premium is an <b>expense</b> (category “' + h(A.INS_CAT) + '”) and a claim is an income.') },
+      { k: 'company', label: 'Insurance company', half: true }, { k: 'no', label: 'Policy number', half: true },
+      { k: 'sum', label: 'Sum assured (' + MAIN.sym.trim() + ')', type: 'num', half: true, ph: '0' }, { k: 'prem', label: 'Premium (' + MAIN.sym.trim() + ')', type: 'num', half: true, ph: '0' },
+      { k: 'per', label: 'Premium every', type: 'select', half: true, opts: PER_INS }, { k: 'count', label: 'Number of premiums', type: 'num', half: true, ph: 'no fixed end', show: () => v.per !== '0' },
+      { k: 'evn', label: 'Every (number)', type: 'num', half: true, show: () => v.per === 'x', req: () => v.per === 'x' }, { k: 'evu', label: 'of', type: 'select', half: true, opts: PER_UNITS, show: () => v.per === 'x' },
+      { k: 'opened', label: 'Start date', type: 'date', half: true, req: true, hint: () => (v.per !== '0' ? 'The first premium falls due on this day.' : '') },
+      { k: 'maturity', label: () => (life() ? 'Maturity date' : 'Expiry date'), type: 'date', half: true },
+      { k: 'paid', label: 'Premiums already paid (no cash moves)', type: 'num', half: true, ph: '0', show: () => !x && life(), hint: () => 'For a policy you have had for some time. Saved as a premium entry, which can be edited later.' },
+      { k: 'paidN', label: 'That is how many premiums', type: 'num', half: true, show: () => !x && life() && num(v.paid) > 0 && v.per !== '0' },
+      { k: 'st', label: 'Status', type: 'seg', opts: [['Active', 'Active'], ['Closed', 'Ended']], show: () => !!x,
+        // ending a savings policy with premiums still in it: they are lost. Said here, before it is saved.
+        hint: () => { const o = x ? getD().ins[id] : null, val = o ? r2(o.value) : 0;
+          return v.st === 'Closed' && was !== 'Closed' && x && insLife(x) && val > 0.004 ? '<span class="neg"><b>' + money(val) + '</b> of premiums is still in it.</span> Ended like this, that is counted as a <b>loss</b> (an expense, dated today). If money came back, record it first: Claim / Maturity, ticked “This ends the policy”.'
+            : v.st !== 'Closed' && was === 'Closed' && getD().insLoss[id] ? 'Made active again, the loss of ' + money(getD().insLoss[id].amount) + ' is taken away.' : v.st === 'Closed' ? 'An ended policy takes no new premium or claim. Its entries stay.' : ''; } }],
+    onSubmit: (vv, F) => { if (v.per === 'x' && !(num(v.evn) >= 1)) return 'Enter: Every (number)';
+      const d = Object.assign({ name: v.name, kind: v.kind, company: v.company, no: v.no, sum: v.sum, prem: v.prem, count: v.per === '0' ? 0 : v.count, opened: v.opened, maturity: v.maturity }, perVal(v));
+      const r = x ? A.updatePolicy(id, Object.assign(d, { st: v.st })) : A.addPolicy(Object.assign(d, { paid: life() ? v.paid : 0, paidN: v.paidN })); if (r.error) return r.error;
+      F.close(); toast(r.loss ? 'Ended — ' + money(r.loss) + ' counted as a loss' : 'Saved ✓'); if (done) done(r.id || id); } });
+}
+// A SHARE OR A BOND (ledger.js: SEC_KINDS). A share and a fund are held in units, at a market price; a bond has a rate, a coupon and a maturity.
+const PER_BOND = [['6m', '6 months'], ['3m', '3 months'], ['1m', 'Month'], ['1y', 'Year'], ['0', 'At maturity only'], ['x', 'Other…']];
+const SEC_SHORT = { share: 'share', fund: 'fund', govt: 'govt bond', bond: 'bond' };
+// where a holding stands, in words (p: the record, o: its figures)
+export function holdingLine(p, o) {
+  if (secUnits(p)) return [o.units > 1e-9 ? '<b>' + o.units + '</b> units' : o.cost > 0.004 ? 'units not typed yet' : 'none held', o.cost > 0.004 ? 'cost ' + money(o.cost) + (o.units > 1e-9 ? ' (' + money(o.cost / o.units) + ' each)' : '') : '',
+    num(p.price) > 0 && o.units > 1e-9 ? 'worth <b>' + money(o.value) + '</b> at ' + money(p.price) + ' <span class="' + (o.gain >= 0 ? 'pos' : 'neg') + '">(' + (o.gain >= 0 ? '+' : '−') + money(Math.abs(o.gain)) + ')</span>' : ''].filter(Boolean).join(' · ');
+  const s = couponSchedule(p, o.n, today());
+  return [o.cost > 0.004 ? 'holding <b>' + money(o.cost) + '</b>' : 'none held', num(p.rate) ? h(p.rate) + '% a year' : '', s.per ? 'pays every ' + s.per : '', o.cost > 0.004 && s.per ? (s.done ? 'all coupons received' : s.behind ? '<span class="neg"><b>' + s.behind + '</b> coupon' + (s.behind > 1 ? 's' : '') + ' due since ' + niceDate(s.next) + '</span>' : s.next ? 'next coupon <b>' + niceDate(s.next) + '</b>' : '') : ''].filter(Boolean).join(' · ');
+}
+export function securityForm(name, done, id) {
+  const x = id ? get('sec', id) : null, was = x ? (x.st === 'Closed' ? 'Closed' : 'Active') : 'Active', touched = { rebate: !!x };
+  const v = { name: x ? x.name : name || '', kind: x ? secKind(x) : 'share', code: x ? x.code || '' : '', broker: x ? x.broker || '' : '', price: x ? x.price || '' : '', rate: x ? x.rate || '' : '',
+    per: x && !secUnits(x) ? perKey(x, PER_BOND) : '6m', evn: x && !secUnits(x) && perKey(x, PER_BOND) === 'x' ? periodOf(x).every : '', evu: x && !secUnits(x) ? periodOf(x).unit : 'm', count: x ? x.count || '' : '', opened: x ? x.opened || today() : today(), maturity: x ? x.maturity || '' : '',
+    rebate: x ? x.rebate !== false : true, units: '', cost: '', st: was };
+  const un = () => secUnits({ kind: v.kind }), used = () => !!x && getD().live.some(t => t.link === id);
+  form({ title: x ? 'Share / bond — ' + x.name : 'Add share or bond', values: v, focus: 'name',
+    fields: [{ k: 'name', label: 'Name', req: true, ph: 'e.g. Square Pharma · 5-year Sanchayapatra' },
+      { k: 'kind', label: 'Kind', type: 'select', opts: SEC_KINDS,
+        hint: () => (used() && un() !== secUnits(x) ? '<span class="neg">It has entries: it cannot change between a share / fund and a bond.</span> ' : '') + (un() ? 'Held in <b>units</b>. You buy and sell units; with a market price typed here, it is counted in your net worth at what it is worth today — else at what it cost.'
+          : 'Has a <b>rate</b> and pays a coupon (interest) every so often until it matures. Counted in your net worth at what it cost.') },
+      { k: 'code', label: () => (un() ? 'Trading code' : 'Certificate / bond number'), half: true }, { k: 'broker', label: () => (un() ? 'Broker / BO account' : 'Bank / office it is held at'), half: true },
+      { k: 'price', label: 'Market price of one unit now (' + MAIN.sym.trim() + ')', type: 'num', show: un, ph: 'left empty: counted at cost', hint: () => (x && x.pdate && num(x.price) ? 'Last typed on ' + niceDate(x.pdate) + '. Type the new price whenever you want your net worth brought up to date.' : '') },
+      { k: 'rate', label: 'Rate % a year', type: 'num', half: true, show: () => !un() }, { k: 'per', label: 'Interest paid every', type: 'select', half: true, opts: PER_BOND, show: () => !un() },
+      { k: 'evn', label: 'Every (number)', type: 'num', half: true, show: () => !un() && v.per === 'x', req: () => !un() && v.per === 'x' }, { k: 'evu', label: 'of', type: 'select', half: true, opts: PER_UNITS, show: () => !un() && v.per === 'x' },
+      { k: 'opened', label: 'Bought / issued on', type: 'date', half: true, show: () => !un(), hint: () => (v.per !== '0' ? 'The first coupon falls due one period later.' : '') }, { k: 'maturity', label: 'Maturity date', type: 'date', half: true, show: () => !un() },
+      { k: 'count', label: 'Number of coupons', type: 'num', half: true, show: () => !un() && v.per !== '0', ph: 'no fixed end' },
+      { k: 'rebate', type: 'check', text: 'Counts for the tax rebate (investment allowance)',
+        hint: () => (v.rebate ? 'What you buy of it in an income year is added to the eligible investment on the Income Tax page' + (v.kind === 'share' ? ' — for shares listed on a stock exchange.' : v.kind === 'bond' ? '. Tick it only if the rules allow this bond.' : ' — at most ' + money(500000) + ' a year for ' + (v.kind === 'fund' ? 'mutual funds and units.' : 'government securities and savings certificates together.')) : '') },
+      { k: 'cost', label: 'Already held — what it cost (no cash moves)', type: 'num', half: () => un(), ph: '0', show: () => !x, hint: () => 'For what you held before starting the book. Saved as a Buy entry, which can be edited later.' },
+      { k: 'units', label: 'Units held', type: 'num', half: true, show: () => !x && un() && num(v.cost) > 0 },
+      { k: 'st', label: 'Status', type: 'seg', opts: [['Active', 'Active'], ['Closed', 'Closed']], show: () => !!x,
+        hint: () => { const c = x ? r2(getD().sec[id].cost) : 0; return v.st === 'Closed' && was !== 'Closed' && c > 0.004 ? '<span class="neg"><b>' + money(c) + '</b> is still held at cost.</span> Record its sale first: Sell / Redeem, ticked “All of it” (type 0 if nothing came back).' : v.st === 'Closed' ? 'A closed one takes no new Buy. Its entries stay.' : ''; } }],
+    onChange: (vv, F, k) => { if (k === 'rebate') touched.rebate = true; if (k === 'kind' && !touched.rebate) F.set('rebate', v.kind !== 'bond'); },
+    onSubmit: (vv, F) => { if (!un() && v.per === 'x' && !(num(v.evn) >= 1)) return 'Enter: Every (number)';
+      const d = Object.assign({ name: v.name, kind: v.kind, code: v.code, broker: v.broker, rebate: !!v.rebate }, un() ? { price: v.price } : Object.assign({ rate: v.rate, count: v.per === '0' ? 0 : v.count, opened: v.opened, maturity: v.maturity }, perVal(v)));
+      const r = x ? A.updateSecurity(id, Object.assign(d, { st: v.st })) : A.addSecurity(Object.assign(d, { cost: v.cost, units: un() ? v.units : 0 })); if (r.error) return r.error;
+      F.close(); toast('Saved ✓'); if (done) done(r.id || id); } });
+}
+// the market price of a share or a fund, typed again — the holding is then counted at it
+export function priceForm(id) {
+  const p = get('sec', id); if (!p) return; const o = () => getD().sec[id];
+  form({ title: 'Price — ' + p.name, submit: 'Save price', focus: 'price', values: { price: p.price || '' },
+    fields: [{ k: 'price', label: 'Market price of one unit now (' + MAIN.sym.trim() + ')', type: 'num', req: true, hint: v => { const u = o().units, a = num(v.price);
+      return (p.pdate && num(p.price) ? 'Was ' + money(p.price) + ' on ' + niceDate(p.pdate) + '. ' : '') + (u > 1e-9 && a > 0 ? u + ' units × ' + money(a) + ' = <b>' + money(u * a) + '</b> — cost ' + money(o().cost) + ', <span class="' + (u * a >= o().cost ? 'pos' : 'neg') + '">' + (u * a >= o().cost ? 'gain ' : 'loss ') + money(Math.abs(u * a - o().cost)) + '</span> (not income until it is sold).' : ''); } }],
+    onSubmit: (v, F) => { const r = A.updateSecurity(id, { price: v.price }); if (r.error) return r.error; F.close(); toast('Price saved ✓'); } });
+}
 export function accountForm(done, id, presetType) {
   const a = id ? get('acc', id) : null;
   form({ title: a ? 'Edit account' : 'Add account', focus: 'name',
@@ -134,9 +227,14 @@ function standingHtml(personId) {
 function linkOpts(t, own) {
   const D = getD(), out = [['', 'Select…']], mine = id => !!own && own.link === id && own.type === t, back = id => (mine(id) ? Math.abs(num(own.amt)) : 0);
   const pr = (c, d) => (mine(d.id) && D[c][d.id].status !== 'Active' ? num(own.principal) : D[c][d.id].principal);
-  if (t === 'deposit_withdrawal') { list('dep').forEach(d => { if (D.dep[d.id].status === 'Active' || mine(d.id)) out.push([d.id, 'Deposit — ' + d.name + ' (' + money(pr('dep', d)) + ')']); }); list('fdr').forEach(f => { if (D.fdr[f.id].status === 'Active' || mine(f.id)) out.push([f.id, 'FDR — ' + f.name + ' (' + money(pr('fdr', f)) + ')']); }); }
-  else if (t === 'fdr_interest') { out[0][1] = 'A bank account — no deposit or FDR'; list('fdr').forEach(f => { if (D.fdr[f.id].status === 'Active' || mine(f.id)) out.push([f.id, 'FDR — ' + f.name + ' (' + money(D.fdr[f.id].principal) + ')']); });
-    list('dep').forEach(d => { if (D.dep[d.id].status === 'Active' || mine(d.id)) out.push([d.id, 'Deposit — ' + d.name + ' (' + money(D.dep[d.id].principal) + ')']); }); return out; }
+  // the deposits, FDRs and DPSs that are open (and the one of the entry being edited), in the order asked for
+  const sav = (order, amt) => order.forEach(c => list(c).forEach(d => { if (D[c][d.id].status === 'Active' || mine(d.id)) out.push([d.id, SAVING_NAME[c] + ' — ' + d.name + ' (' + money(amt(c, d)) + ')']); }));
+  if (t === 'deposit_withdrawal') sav(['dep', 'fdr', 'dps'], pr);
+  else if (t === 'deposit_add') sav(['dps', 'dep', 'fdr'], (c, d) => D[c][d.id].principal - back(d.id));
+  else if (t === 'fdr_interest') { out[0][1] = 'A bank account — no deposit or FDR'; sav(['fdr', 'dep', 'dps'], (c, d) => D[c][d.id].principal); return out; }
+  else if (SEC_TYPES.indexOf(t) >= 0) list('sec').sort((a, b) => a.name.localeCompare(b.name)).forEach(p => { const o = D.sec[p.id], has = o.cost > 0.004 || o.units > 1e-9;      // to sell: what is held · to buy, or for a dividend: what is not closed
+    if ((t === 'sec_sell' ? has : p.st !== 'Closed') || mine(p.id)) out.push([p.id, p.name + ' (' + SEC_SHORT[secKind(p)] + (o.units > 1e-9 ? ' · ' + o.units + ' units' : has ? ' · ' + money(o.cost) : '') + ')']); });
+  else if (INS_TYPES.indexOf(t) >= 0) list('ins').sort((a, b) => a.name.localeCompare(b.name)).forEach(p => { if (D.ins[p.id].status === 'Active' || mine(p.id)) out.push([p.id, p.name + (p.company ? ' — ' + p.company : '') + (insLife(p) ? ' (savings)' : ' (protection)')]); });
   else { const want = t === 'loan_repay_received' ? 'given' : 'received'; list('loan').forEach(l => { if (l.type === want && (D.loan[l.id].status === 'Active' || mine(l.id))) out.push([l.id, l.name + ' — ' + ((get('ppl', l.person) || {}).name || '') + ' (due ' + money(num(l.amount) - D.loan[l.id].paid + back(l.id)) + ')']); }); }
   if (out.length === 1) out[0][1] = 'None available';
   return out;
@@ -202,16 +300,18 @@ export function openEntry(pre = {}) {
   if (edit && edit.type === 'settlement') { settlementForm(edit); return; }
   const B = S.B, v = { type: pre.type || 'expense', date: today(), credit: !!pre.credit, cur: 'BDT', amount: pre.amount || '', rate: '', acc: pre.acc || '', from: pre.from || '', to: pre.to || '', cat: '', sub: '', person: pre.person || '', prj: '', inv: pre.inv || '',
     link: pre.link || '', paid: '', alloc: false, al_d0: '', al_d1: '', al_d2: '', al_d3: '', al_l0: '', al_l1: '', al_l2: '', al_l3: '', al_new: '', al_kind: 'exp', al_cat: '', al_sub: '', al_lname: '', rn: 0,
-    onPerson: false, onPrj: false, onMore: false, ek: pre.credit ? 'credit' : 'paid', hold: !!pre.hold, rel: !!pre.rel, gk: GIFT_KINDS.some(k => k[0] === pre.gk) ? pre.gk : 'sadaqah', ma_n: 0, ma_a1: '', ma_m1: '', ma_a2: '', ma_m2: '', ma_a3: '', ma_m3: '', feeOn: false, feeType: 'amt', fee: '', feeCat: defaultFeeCat(), desc: pre.desc || '', ref: '', note: '', name: '', bank: '', srate: '', maturity: '', due: '', reason: '' };
+    onPerson: false, onPrj: false, onMore: false, ek: pre.credit ? 'credit' : 'paid', hold: !!pre.hold, rel: !!pre.rel, gk: GIFT_KINDS.some(k => k[0] === pre.gk) ? pre.gk : 'sadaqah', ma_n: 0, ma_a1: '', ma_m1: '', ma_a2: '', ma_m2: '', ma_a3: '', ma_m3: '', feeOn: false, feeType: 'amt', fee: '', feeCat: defaultFeeCat(), desc: pre.desc || '', ref: '', note: '', name: '', bank: '', srate: '', maturity: '', due: '', reason: '',
+    inst: '', per: '1m', evn: '', evu: 'm', count: '', ninst: '', fin: false, q: '', all: false, sk: 'sale' };      // (+ shares / bonds: units, a sale of all that is left, sale or refund)      // a DPS: its scheme · an instalment / a premium: how many it pays for · a claim: it ends the policy
   [1, 2, 3, 4, 5].forEach(i => Object.assign(v, { ['ra' + i]: '', ['rk' + i]: 'exp', ['rg' + i]: 'sadaqah', ['rc' + i]: '', ['rs' + i]: '', ['rl' + i]: '', ['rx' + i]: '', ['ri' + i]: '' }));
   if (edit) {
-    v.hold = !!edit.hold; v.rel = !!edit.rel;
+    v.hold = !!edit.hold; v.rel = !!edit.rel; v.fin = !!edit.fin; v.ninst = edit.n === undefined ? '' : edit.n; v.q = edit.q || ''; v.all = !!edit.all; v.sk = edit.rf ? 'rf' : 'sale';
     const own = OWNER[edit.type], rec = (own && get(own, edit.link)) || {}, feeRow = B.tx['F' + edit.id], abs = Math.abs(num(edit.amt));
     Object.assign(v, { type: edit.type === 'credit_purchase' ? 'expense' : edit.type, credit: edit.type === 'credit_purchase', ek: edit.type === 'credit_purchase' ? 'credit' : 'paid', gk: edit.gk || 'donation', date: edit.date, acc: edit.acc || '', cat: edit.cat || '', sub: edit.sub || '', person: edit.person || '', prj: edit.prj || '', inv: edit.inv || '',
       link: own ? '' : edit.link || '', desc: edit.desc === A.autoDesc(edit) ? '' : edit.desc || '', ref: edit.ref || '', note: edit.note || '', paid: edit.paid || '' });
     const signed = edit.type === 'adjustment' || edit.type === 'opening_balance';
     if (edit.type === 'transfer') Object.assign(v, { acc: '', from: edit.acc || '', to: edit.to || '', amount: edit.fx && edit.fx.a ? edit.fx.a : abs, rate: edit.rate || '' });
-    else if (own) Object.assign(v, { amount: abs, name: rec.name || '', bank: rec.bank || '', srate: rec.rate || '', maturity: rec.maturity || '', due: rec.due || '' });
+    else if (own) Object.assign(v, { amount: abs, name: rec.name || '', bank: rec.bank || '', srate: rec.rate || '', maturity: rec.maturity || '', due: rec.due || '' },
+      own === 'dps' ? { inst: rec.inst || '', count: rec.count || '', per: perKey(rec, PER_DPS), evn: perKey(rec, PER_DPS) === 'x' ? periodOf(rec).every : '', evu: periodOf(rec).unit } : null);
     else if (edit.fx && edit.type !== 'credit_purchase') { v.cur = edit.fx.c; v.amount = (signed && edit.amt < 0 ? -1 : 1) * edit.fx.a; v.rate = edit.fx.r; }
     else v.amount = signed ? edit.amt : abs;
     // the fee as it was typed: in the currency of the account (its fee entry keeps that), else in the main currency
@@ -221,9 +321,23 @@ export function openEntry(pre = {}) {
   // what is behind a tick box starts open when there is something in it
   v.onPerson = !!v.person; v.onPrj = !!v.prj; v.onMore = !!(v.ref || v.note);
   const t = () => v.type, signedT = () => t() === 'adjustment' || t() === 'opening_balance', isTr = () => t() === 'transfer', isSp = () => SPECIAL.indexOf(t()) >= 0, shIn = () => INV_TYPES.indexOf(t()) >= 0, noAcct = () => t() === 'add_receivable' || t() === 'add_payable', isBaki = () => t() === 'expense' && v.credit;
-  const catType = () => (['income', 'receive_payment', 'add_receivable', 'profit_received'].indexOf(t()) >= 0 ? 'income' : 'expense');
+  const catType = () => (['income', 'receive_payment', 'add_receivable', 'profit_received', 'ins_claim'].indexOf(t()) >= 0 ? 'income' : 'expense');
   const bdtOnly = () => isSp() || isBaki() || noAcct() || isTr();
-  const hasCat = () => !isTr() && !isSp() && !shIn(), hasPerson = () => PERSON_TYPES.indexOf(t()) >= 0, hasPrj = () => !isTr() && !isSp() && !noAcct();
+  // SAVINGS AND INSURANCE (build 37): what the entry is tied to — the deposit / FDR / DPS, or the policy — and, for a scheme, where it stands
+  const isNewDps = () => t() === 'new_dps', isIns = () => INS_TYPES.indexOf(t()) >= 0, pol = () => (isIns() && v.link ? get('ins', v.link) : null), insGen = () => !!pol() && !insLife(pol());
+  const savC = () => (t() === 'deposit_add' || t() === 'deposit_withdrawal' || t() === 'fdr_interest' ? savingOf(B, v.link) : ''), onDps = () => t() === 'deposit_add' && savC() === 'dps';
+  // the figures of the record, with the entry being edited left out of the instalments paid
+  const stand = (rec, o) => Object.assign({}, o, { n: Math.max(0, o.n - (edit && edit.link === rec.id && isLive(edit) ? (edit.n === undefined ? 1 : num(edit.n)) : 0)) });
+  const nUnit = () => (isNewDps() || onDps() ? num(isNewDps() ? v.inst || v.amount : (get('dps', v.link) || {}).inst) : pol() ? num(pol().prem) : 0);
+  // "it pays for N instalments" is asked of an instalment and a premium; of the opening deposit of a DPS only when it is more than one instalment (a DPS that was running already)
+  const hasN = () => (t() === 'sec_income' ? !!sec() && !secU() && periodOf(sec()).every > 0 : isNewDps() ? v.ninst !== '' || (num(v.inst) > 0 && Math.abs(num(v.amount)) >= 2 * num(v.inst) - 0.004) : onDps() || (t() === 'ins_premium' && !!pol() && periodOf(pol()).every > 0));
+  // SHARES & BONDS (build 38): the security the entry is tied to, and what a sale would do — the cost that goes out, the profit or loss
+  const isSec = () => SEC_TYPES.indexOf(t()) >= 0, sec = () => (isSec() && v.link ? get('sec', v.link) : null), secU = () => !!sec() && secUnits(sec());
+  const selling = () => t() === 'sec_sell' && v.sk !== 'rf', writeOff = () => selling() && !!v.all && !num(v.amount);
+  const secPrev = () => { const p = sec(); if (!p || t() !== 'sec_sell' || (edit && edit.link === p.id)) return null; const o = getD().sec[p.id], a = Math.abs(num(v.amount)), q = num(v.q);
+    const out = v.sk === 'rf' ? Math.min(a, o.cost) : v.all || (o.units > 1e-9 && q >= o.units - 1e-9) ? o.cost : o.units > 1e-9 && q > 0 ? r2(o.cost * q / o.units) : o.units > 1e-9 ? null : Math.min(a, o.cost);
+    return out === null ? null : { out, gain: r2(a - out), o }; };
+  const hasCat = () => (!isTr() && !isSp() && !shIn()) || insGen(), hasPerson = () => PERSON_TYPES.indexOf(t()) >= 0, hasPrj = () => !isTr() && !isSp() && !noAcct();
   // PERSON and PROJECT are behind two tick boxes in one row — the person at the left, the project at the right. Where the
   // entry is about a person (a loan, a purchase on credit, a due, a payment) the person box is open already: its tick is
   // set and locked. REFERENCE and NOTES are behind one tick box.
@@ -257,7 +371,7 @@ export function openEntry(pre = {}) {
   const sym = c => symOf(B, c).trim();
   const recvCalc = () => { const a = num(v.amount), r = num(v.rate), fc = fromCur(), tc = toCur(); if (fc === tc) return a; if (!(r > 0)) return 0; return r2(fc === 'BDT' ? a / r : tc === 'BDT' ? a * r : a * r / (rateOf(B, tc) || 1)); };
   // a fee can be typed as an amount or as a percent of the money that moves (for a credit purchase: of the part paid now)
-  const feeBase = () => { if (isBaki()) return num(v.paid); const a = Math.abs(num(v.amount)); if (!a && t() === 'deposit_withdrawal' && v.link) { const D = getD(), d = D.dep[v.link] || D.fdr[v.link]; return d ? d.principal : 0; } return a; };
+  const feeBase = () => { if (isBaki()) return num(v.paid); const a = Math.abs(num(v.amount)); if (!a && t() === 'deposit_withdrawal' && v.link) { const D = getD(), d = D.dep[v.link] || D.fdr[v.link] || D.dps[v.link]; return d ? d.principal : 0; } return a; };
   const feeAmt = () => (!v.feeOn || !A.feeAllowed(t()) ? 0 : v.feeType === 'pct' ? r2(feeBase() * num(v.fee) / 100) : num(v.fee));
   const feeSym = () => sym(isTr() ? fromCur() : bdtOnly() ? 'BDT' : v.cur);
   const typeOf = () => (edit ? (edit.type === 'credit_purchase' ? 'expense' : edit.type) : '');
@@ -302,7 +416,7 @@ export function openEntry(pre = {}) {
   // a payment of dues, an investment (money out) — an income, a new loan taken, a repayment received, a payment of dues
   // received, an investment's profit or capital (money in). Each line is saved as an entry of its own type, tied to the
   // others (A.saveParts), so every figure follows the usual rules.
-  const RL = [1, 2, 3, 4, 5], SPLIT_OUT = ['expense', 'gift', 'pay_bill', 'advance_payment', 'loan_given', 'loan_repay_paid', 'new_investment', 'new_deposit', 'new_fdr'], SPLIT_IN = ['income', 'loan_received', 'loan_repay_received', 'profit_received', 'capital_withdrawal', 'deposit_withdrawal', 'fdr_interest'];
+  const RL = [1, 2, 3, 4, 5], SPLIT_OUT = ['expense', 'gift', 'pay_bill', 'advance_payment', 'loan_given', 'loan_repay_paid', 'new_investment', 'new_deposit', 'new_fdr', 'new_dps', 'deposit_add', 'ins_premium', 'sec_buy'], SPLIT_IN = ['income', 'loan_received', 'loan_repay_received', 'profit_received', 'capital_withdrawal', 'deposit_withdrawal', 'fdr_interest', 'ins_claim', 'sec_sell', 'sec_income'];
   const canSplit = () => !edit && v.cur === 'BDT' && !isBaki() && (SPLIT_OUT.indexOf(t()) >= 0 || SPLIT_IN.indexOf(t()) >= 0), spOn = () => canSplit() && v.rn > 0;
   const out = () => paying() || SPLIT_OUT.indexOf(t()) >= 0;            // the money goes out (else: it comes in)
   const restOn = i => (alOn() || canSplit()) && i <= v.rn, restSum = () => r2(RL.slice(0, v.rn).reduce((a, i) => a + num(v['ra' + i]), 0)), restMain = () => r2(alRest() - (alOn() ? restSum() : 0));
@@ -329,6 +443,8 @@ export function openEntry(pre = {}) {
     if (mustAlloc()) { if (!v.alloc) { alAuto = true; set('alloc', true); if (!v.al_cat && paying()) { v.al_cat = v.cat; v.al_sub = v.sub; } alFill(F); } }
     else if (alAuto && v.alloc) { alAuto = false; set('alloc', false); } };
   alSync(null); v.al_new = alOn() ? alRest() : '';
+  // opened on a DPS or a policy (its "Pay instalment" / "Pay premium" button): the amount starts on the instalment, the premium
+  if (!edit && v.link && !num(v.amount)) { const u = onDps() ? num(get('dps', v.link).inst) : t() === 'ins_premium' && pol() ? num(pol().prem) : 0; if (u > 0) v.amount = u; }
   // Cash to start with (see cashAcc). cashOn: the account in the box is still the one the form put there — the user has not
   // chosen. While it is, a change of type puts Cash in (an everyday type; in a transfer, "From account") or takes it out
   // again (the other types). An entry being edited, and a form opened on an account, keep what they have.
@@ -346,6 +462,7 @@ export function openEntry(pre = {}) {
       // ± beside the amount of an adjustment / opening balance: a phone keypad does not always have a minus
       flip: (vv, F) => { const a = num(v.amount), el = F.L.el.querySelector('[data-k="amount"]'); if (!a) { toast('Type the amount first — then ± makes it minus.', true); if (el) el.focus(); return; } F.set('amount', -a); if (el) el.value = v.amount; },
       setoff: (vv, F) => setoffForm(v.person, () => { if (alOn()) alFill(F); v.al_new = alOn() ? alRest() : ''; F.refresh(); }),
+      addRec: (vv, F) => (isIns() ? policyForm : securityForm)('', id => { if (id) F.change('link', id); }),      // “+” beside the policy / the share-or-bond box
       // "+" adds a line, "×" removes that line (the lines after it move up)
       addAcc: (vv, F) => { if (!canMulti() || v.ma_n >= MA.length) return; v.ma_n++; const acc = v.acc; if (acc && accCur(B, acc) !== 'BDT') F.set('acc', ''); F.refresh(); },
       seeRest: (vv, F) => { const el = F.L.el.querySelector('[data-k="ra1"]'); if (el) { el.scrollIntoView({ block: 'center' }); el.focus({ preventScroll: true }); } },
@@ -374,9 +491,16 @@ export function openEntry(pre = {}) {
       // the currency the amount is typed in: a dropdown at the right of the amount box (only when the book has another currency and the entry may use one)
       { k: 'amount', type: 'num', cls: 'big', ph: '0', btn: { fa: 'flip', text: '±', label: 'Plus ↔ minus', show: signedT },
         side: { k: 'cur', label: 'Currency', opts: () => [['BDT', MAIN.sym.trim() + ' ' + MAIN.code]].concat(currencies(B).map(c => [c.code, c.symbol + ' ' + c.code])), show: () => !bdtOnly() && currencies(B).length > 0 }, half: () => isBaki() || (isTr() && fromCur() !== toCur()),      // with its currency beside it the amount keeps the whole row; the rate goes under it
-        label: () => (isTr() ? 'Amount sent (' + sym(fromCur()) + ')' : t() === 'new_deposit' || t() === 'new_fdr' ? 'Principal (' + MAIN.sym.trim() + ')' : 'Amount (' + sym(bdtOnly() ? 'BDT' : v.cur) + ')'),
-        hint: () => (signedT() ? 'A minus amount lowers the balance — type it, or tap <b>±</b>. The balance may go below zero.' : t() === 'deposit_withdrawal' ? 'Total received (principal + profit). Leave 0 to use the principal.' : noAcct() ? 'Records a due only — no account balance changes.' : ''),
-        req: () => t() !== 'deposit_withdrawal' },
+        label: () => (isTr() ? 'Amount sent (' + sym(fromCur()) + ')' : t() === 'new_deposit' || t() === 'new_fdr' ? 'Principal (' + MAIN.sym.trim() + ')' : isNewDps() ? 'First deposit (' + MAIN.sym.trim() + ')' : t() === 'sec_buy' ? 'Total paid (' + MAIN.sym.trim() + ')' : t() === 'sec_sell' ? 'Total received (' + MAIN.sym.trim() + ')' : 'Amount (' + sym(bdtOnly() ? 'BDT' : v.cur) + ')'),
+        hint: () => (signedT() ? 'A minus amount lowers the balance — type it, or tap <b>±</b>. The balance may go below zero.' : t() === 'deposit_withdrawal' ? 'Total received (principal + profit). Leave 0 to use the principal.' : noAcct() ? 'Records a due only — no account balance changes.'
+          : t() === 'sec_buy' ? (secU() && num(v.amount) && num(v.q) ? '= <b>' + money(Math.abs(num(v.amount)) / num(v.q)) + '</b> a unit, with the commission in it.' : 'Everything you paid for it, the commission too. Added to the cost of the holding.')
+            : t() === 'sec_sell' ? (() => { const x = secPrev(); if (!x) return v.sk === 'rf' ? 'It only lowers the cost of the holding — it is not income.' : writeOff() ? '' : 'What came into your account, after the commission.';
+              return v.sk === 'rf' ? 'Cost of the holding: ' + money(x.o.cost) + ' → <b>' + money(x.o.cost - x.out) + '</b>. A refund is not income.' + (x.gain > 0.004 ? ' <span class="neg">It is ' + money(x.gain) + ' more than the cost — that part would be income.</span>' : '')
+                : 'Cost of what goes out: ' + money(x.out) + ' → ' + (x.gain > 0.004 ? '<span class="pos"><b>profit ' + money(x.gain) + '</b></span> (income)' : x.gain < -0.004 ? '<span class="neg"><b>loss ' + money(-x.gain) + '</b></span> (an expense)' : 'no profit, no loss') + '.'; })()
+          : isNewDps() ? 'A DPS you already have: type what is deposited so far, and leave the account empty — no cash moves.'
+            : onDps() && nUnit() > 0 ? 'The instalment is ' + money(nUnit()) + '. More is accepted — type what was deposited.' : t() === 'deposit_add' && v.link ? 'Added to what is in it. Any amount.'
+              : t() === 'ins_claim' && pol() && insLife(pol()) ? 'It first gives the premiums back (' + money(getD().ins[v.link].value + (edit && edit.link === v.link && edit.type === 'ins_claim' ? Math.min(Math.abs(num(edit.amt)), getD().ins[v.link].paid) : 0)) + ' still in it). What is beyond them is counted as <b>income</b>.' : ''),
+        req: () => t() !== 'deposit_withdrawal' && !writeOff() },
       { k: 'rate', type: 'num', half: true, label: () => '1 ' + (isTr() ? (fromCur() !== 'BDT' ? fromCur() : toCur()) : v.cur) + ' = ' + MAIN.sym.trim(), show: () => (isTr() ? fromCur() !== toCur() : !bdtOnly() && v.cur !== 'BDT'),
         req: true, hint: () => (isTr() ? (num(v.amount) && num(v.rate) ? 'Arrives: <b>' + units(recvCalc(), sym(toCur())) + '</b>' : '') : num(v.amount) && num(v.rate) ? '= <b>' + money(num(v.amount) * num(v.rate)) + '</b>' : '') },
       { k: 'paid', type: 'num', half: true, label: 'Paid now (' + MAIN.sym.trim() + ')', show: isBaki, ph: '0', hint: () => 'Still owed (বাকি): <b>' + money(Math.max(0, num(v.amount) - num(v.paid))) + '</b>' },
@@ -389,20 +513,50 @@ export function openEntry(pre = {}) {
         hint: () => { const f = feeAmt(); if (!f) return v.feeType === 'pct' && num(v.fee) && !feeBase() ? 'Enter the amount first' : ''; const pre = v.feeType === 'pct' ? 'Fee = <b>' + units(f, feeSym()) + '</b>' : ''; if (isTr()) return pre;
           const r = !bdtOnly() && v.cur !== 'BDT' ? num(v.rate) : 1, a = (isBaki() ? num(v.paid) : num(v.amount)) * r, isIn = ['income', 'receive_payment', 'profit_received', 'capital_withdrawal'].indexOf(t()) >= 0; return (pre ? pre + ' · ' : '') + (isIn ? 'Net received: ' : 'Total out: ') + '<b>' + money(isIn ? a - f * r : a + f * r) + '</b>'; } },
       { k: 'feeCat', type: 'pick', half: true, grp: 'fee', label: 'Fee category', show: () => v.feeOn && A.feeAllowed(t()), opts: () => catOpts('expense'), add: catAdd('expense') },
-      { k: 'link', type: 'select', label: () => (t() === 'deposit_withdrawal' ? 'Deposit / FDR' : t() === 'fdr_interest' ? 'Interest of' : t() === 'loan_repay_received' ? 'Loan you gave' : 'Loan you took'), show: () => LINKED.indexOf(t()) >= 0, req: () => t() !== 'fdr_interest', opts: () => linkOpts(t(), edit) },
+      { k: 'link', type: 'select', label: () => (t() === 'deposit_withdrawal' ? 'Deposit / FDR' : t() === 'deposit_add' ? 'Deposit / DPS / FDR' : isIns() ? 'Insurance policy' : isSec() ? 'Share / bond' : t() === 'fdr_interest' ? 'Interest of' : t() === 'loan_repay_received' ? 'Loan you gave' : 'Loan you took'), show: () => LINKED.indexOf(t()) >= 0, req: () => t() !== 'fdr_interest', opts: () => linkOpts(t(), edit),
+        btn: { fa: 'addRec', text: '+', label: 'Add a new one', show: () => isIns() || isSec() },
+        // where it stands: a DPS and a policy are schemes (so much, every so often); a deposit and an FDR say what is in them
+        hint: () => { const D = getD(), c = savC(), p = pol();
+          if (c === 'dps') return schemeLine(get(c, v.link), stand(get(c, v.link), D.dps[v.link]), num(get(c, v.link).inst));
+          if (c && t() === 'deposit_add') return 'In it now: <b>' + money(D[c][v.link].principal - (edit && edit.link === v.link && edit.type === 'deposit_add' ? Math.abs(num(edit.amt)) : 0)) + '</b>.';
+          if (p) return (insLife(p) ? 'Savings policy' : 'Protection policy — ' + (t() === 'ins_premium' ? 'the premium is saved as an <b>Expense</b>' : 'the claim is saved as an <b>Income</b>')) + (schemeLine(p, stand(p, D.ins[p.id]), num(p.prem)) ? ' · ' + schemeLine(p, stand(p, D.ins[p.id]), num(p.prem)) : '');
+          if (sec()) return holdingLine(sec(), D.sec[v.link]);
+          return (isIns() || t() === 'sec_buy') && linkOpts(t(), edit).length === 1 ? 'None yet — tap <b>+</b> to add one.' : t() === 'sec_sell' && linkOpts(t(), edit).length === 1 ? 'Nothing is held — record a Buy first.' : ''; } },
+      // SELL: a sale (or the redemption of a bond), or money that came back and is no sale — the refund of an IPO
+      { k: 'sk', type: 'seg', opts: [['sale', 'Sale / redemption'], ['rf', 'Refund (IPO) — not a sale']], show: () => t() === 'sec_sell' },
+      { k: 'q', type: 'num', half: true, ph: '0', req: () => t() === 'sec_sell', label: () => (t() === 'sec_sell' ? 'Units sold' : 'Units (shares)'), show: () => secU() && (t() === 'sec_buy' || (selling() && !v.all && (getD().sec[v.link].units > 1e-9 || (edit && edit.q)))),
+        hint: () => (t() === 'sec_buy' ? (num(v.q) ? '' : 'An IPO application: leave it empty until the shares are allotted — then edit this entry and type them.') : getD().sec[v.link] ? 'Of ' + getD().sec[v.link].units + ' held.' : '') },
+      { k: 'all', type: 'check', text: 'All of it — nothing is left', show: selling, hint: () => (writeOff() ? 'With no amount: nothing came back — the whole cost is written off as a <b>loss</b>.' : '') },
+      // how many instalments (premiums) this money pays for: 1 unless typed. More than the instalment may be for one period — a bank that takes more — or for several.
+      { k: 'ninst', type: 'num', half: true, ph: '1', label: () => (isIns() ? 'Premiums it pays for' : t() === 'sec_income' ? 'Coupons it pays for' : 'Instalments it pays for'), show: hasN,
+        hint: () => { const u = nUnit(), a = Math.abs(num(v.amount)), k = u > 0 ? Math.floor(a / u + 1e-9) : 0, n = v.ninst === '' ? 1 : num(v.ninst);
+          return k >= 2 && n !== k ? money(a) + ' is ' + k + ' × ' + money(u) + '. For ' + k + ' periods? Then type ' + k + '. For one period: leave it.' : v.ninst === '' ? 'Left empty: 1.' : ''; } },
+      // a claim of a savings policy may be its last: the money of a matured or surrendered policy
+      { k: 'fin', type: 'check', text: 'This ends the policy — matured, surrendered or the final claim', show: () => t() === 'ins_claim' && !!pol() && insLife(pol()),
+        hint: () => { if (!v.fin || !pol()) return ''; const o = getD().ins[v.link], inIt = r2(o.value + (edit && edit.link === v.link && edit.type === 'ins_claim' ? Math.min(Math.abs(num(edit.amt)), o.paid) : 0)), a = Math.abs(num(v.amount));
+          return a && a < inIt - 0.004 ? '<span class="neg">' + money(inIt - a) + ' of the premiums does not come back</span> — counted as a <b>loss</b> (an expense) on this date.' : 'The policy is closed with this entry. Reversing the entry opens it again.'; } },
       { k: 'acc', type: 'pick', show: () => !isTr() && !noAcct(), opts: () => accOpts(isSp() || maOn() ? a => (a.cur || 'BDT') === 'BDT' : null), add: { label: '+ Add account', fn: (x, vv, done) => accountForm(done) },
         btn: { fa: 'addAcc', text: '+', label: 'Add another account', show: () => canMulti() && v.ma_n < MA.length },
         hint: () => (maOn() ? (maMain() > 0.004 ? '<b>' + money(maMain()) + '</b> ' + (moneyIn() ? 'into' : 'from') + ' this account — what is left of the amount.' : num(v.amount) ? '<span class="neg">The added accounts take the whole amount — nothing is left for this one.</span>' : 'Enter the amount first.') : ''),
-        label: () => (isBaki() ? 'Paid from account (only if “Paid now” is more than 0)' : t() === 'new_investment' ? 'Account (leave empty if no cash moved)' : t() === 'deposit_withdrawal' ? 'Receive into account' : t() === 'fdr_interest' ? 'Interest credited to' : 'Account'),
-        req: () => !isBaki() && t() !== 'new_investment' && t() !== 'new_deposit' && t() !== 'new_fdr' && t() !== 'loan_given' && t() !== 'loan_received' },
+        label: () => (isBaki() ? 'Paid from account (only if “Paid now” is more than 0)' : t() === 'new_investment' ? 'Account (leave empty if no cash moved)' : t() === 'deposit_withdrawal' || t() === 'ins_claim' || t() === 'sec_sell' || t() === 'sec_income' ? 'Receive into account' : t() === 'fdr_interest' ? 'Interest credited to' : t() === 'deposit_add' || t() === 'ins_premium' || t() === 'sec_buy' ? 'Paid from account' : NEW_SAVING.indexOf(t()) >= 0 ? 'Paid from account (leave empty if no cash moved)' : 'Account'),
+        req: () => !isBaki() && t() !== 'new_investment' && NEW_SAVING.indexOf(t()) < 0 && t() !== 'loan_given' && t() !== 'loan_received' && !writeOff() },
     ].concat([].concat.apply([], MA.map(i => [
       { k: 'ma_a' + i, type: 'pick', half: true, col: 1, grp: 'ma', label: 'Another account', show: () => maOn() && i <= v.ma_n, add: { label: '+ Add account', fn: (x, vv, done) => accountForm(done) },
         opts: () => accOpts(a => (a.cur || 'BDT') === 'BDT' && a.id !== v.acc && !MA.some(o => o !== i && o <= v.ma_n && v['ma_a' + o] === a.id)) },
       { k: 'ma_m' + i, type: 'num', half: true, col: 2, grp: 'ma', ph: '0', label: 'Amount (' + MAIN.sym.trim() + ')', show: () => maOn() && i <= v.ma_n, btn: { fa: 'delAcc' + i, text: '×', label: 'Remove this account' } }])), [
-      { k: 'name', label: () => (t().indexOf('loan') === 0 ? 'Loan name' : 'Name'), show: () => ['new_deposit', 'new_fdr', 'loan_given', 'loan_received'].indexOf(t()) >= 0, req: true, ph: 'e.g. DPS — City Bank' },
-      { k: 'bank', label: 'Bank', half: true, show: () => t() === 'new_deposit' || t() === 'new_fdr' },
-      { k: 'srate', label: 'Rate % a year', type: 'num', half: true, show: () => ['new_deposit', 'new_fdr', 'loan_given', 'loan_received'].indexOf(t()) >= 0 },
-      { k: 'maturity', label: 'Maturity date', type: 'date', half: true, show: () => t() === 'new_deposit' || t() === 'new_fdr' },
+      { k: 'name', label: () => (t().indexOf('loan') === 0 ? 'Loan name' : 'Name'), show: () => NEW_SAVING.concat(['loan_given', 'loan_received']).indexOf(t()) >= 0, req: true, ph: 'e.g. DPS — City Bank' },
+      { k: 'bank', label: 'Bank', half: true, show: () => NEW_SAVING.indexOf(t()) >= 0 },
+      { k: 'srate', label: 'Rate % a year', type: 'num', half: true, show: () => NEW_SAVING.concat(['loan_given', 'loan_received']).indexOf(t()) >= 0 },
+      // THE SCHEME of a DPS: an instalment, every so often (a month, a week, any period), so many times
+      { k: 'inst', label: 'Instalment (' + MAIN.sym.trim() + ')', type: 'num', half: true, grp: 'dps', show: isNewDps, hint: () => (num(v.inst) ? '' : 'Left empty: the first deposit' + (num(v.amount) ? ' (' + money(Math.abs(num(v.amount))) + ')' : '') + '.') },
+      { k: 'per', label: 'Deposit every', type: 'select', half: true, grp: 'dps', show: isNewDps, opts: PER_DPS },
+      { k: 'evn', label: 'Every (number)', type: 'num', half: true, grp: 'dps', show: () => isNewDps() && v.per === 'x', req: () => isNewDps() && v.per === 'x' },
+      { k: 'evu', label: 'of', type: 'select', half: true, grp: 'dps', show: () => isNewDps() && v.per === 'x', opts: PER_UNITS },
+      { k: 'count', label: 'Number of instalments', type: 'num', half: true, grp: 'dps', show: isNewDps, ph: 'no fixed end',
+        hint: () => { const n = Math.round(num(v.count)), a = num(v.inst) || Math.abs(num(v.amount)), pv = perVal(v); if (!(n > 0) || !(pv.every >= 1)) return '';
+          return (a ? n + ' × ' + money(a) + ' = <b>' + money(n * a) + '</b>' : '') + (isDate(v.date) ? (a ? ' · ' : '') + 'last one ' + niceDate(dueDate(v.date, pv, n - 1)) : ''); } },
+      { k: 'maturity', label: 'Maturity date', type: 'date', half: true, show: () => NEW_SAVING.indexOf(t()) >= 0,
+        hint: () => { const n = Math.round(num(v.count)), pv = perVal(v); return isNewDps() && !v.maturity && n > 0 && pv.every >= 1 && isDate(v.date) ? 'Left empty: ' + niceDate(dueDate(v.date, pv, n)) + ', one period after the last instalment.' : ''; } },
       { k: 'due', label: 'Due date', type: 'date', half: true, show: () => t() === 'loan_given' || t() === 'loan_received' },
       { k: 'cat', label: () => (alOn() ? 'Category of the dues payment' : 'Category'), type: 'pick', half: true, show: () => hasCat() && !(alOn() && !(alDue() > 0)), opts: () => catOpts(catType()), add: catAdd(catType) },
       { k: 'sub', label: 'Sub-Category', type: 'pick', half: true, none: '— None —', show: () => hasCat() && !(alOn() && !(alDue() > 0)), opts: () => subOpts(catType(), v.cat),
@@ -472,6 +626,9 @@ export function openEntry(pre = {}) {
       if ((k === 'from' || k === 'to') && fromCur() !== toCur() && !num(v.rate)) F.set('rate', rateOf(B, fromCur() !== 'BDT' ? fromCur() : toCur()) || '');
       if (k === 'sub' && v.sub) { const s = get('cat', v.sub); if (s && s.parent !== v.cat) F.set('cat', s.parent); }
       if (k === 'link' && v.link && t().indexOf('loan_repay') === 0) { const l = get('loan', v.link); if (l) v.person = l.person; }
+      // a DPS or a policy is chosen: the amount starts on its instalment (its premium) — it can be typed over; a protection policy brings its category
+      if (k === 'link' && v.link && !edit && !num(v.amount)) { const u = onDps() ? num(get('dps', v.link).inst) : t() === 'ins_premium' && pol() ? num(pol().prem) : 0; if (u > 0) F.set('amount', u); }
+      if ((k === 'link' || k === 'type') && isIns() && !insGen()) { v.cat = ''; v.sub = ''; }
       // Allocate: filled in when it is ticked, and again when the amount or the person changes — until the user types a split of their own
       if (AD.indexOf(k) >= 0 || AL.indexOf(k) >= 0) alTouched = true;
       if (k === 'alloc') { if (!v.alloc && mustAlloc()) { v.alloc = true; F.set('alloc', true); toast('Extra money is always allocated — choose where the rest goes.', true); } else alAuto = false; }
@@ -492,6 +649,9 @@ export function openEntry(pre = {}) {
       const d = { type: isBaki() ? 'credit_purchase' : type, date: v.date, amount: v.amount, cur: bdtOnly() ? 'BDT' : v.cur, rate: v.rate, acc: isTr() || noAcct() ? '' : v.acc, from: v.from, to: v.to,
         gk: type === 'gift' ? v.gk : '', rel: type === 'gift' && !!v.rel, hold: type === 'fdr_interest' && !!v.hold, cat: hasCat() ? v.cat : '', sub: hasCat() ? v.sub : '', person: personOn() ? v.person : '', prj: prjOn() ? v.prj : '', inv: shIn() ? v.inv : '', link: LINKED.indexOf(type) >= 0 ? v.link : '', paid: isBaki() ? v.paid : '',
         name: v.name, bank: v.bank, srate: v.srate, maturity: v.maturity, due: v.due, desc: v.desc, ref: v.onMore ? v.ref : '', note: v.onMore ? v.note : '', fee, feeCat: v.feeCat, reason: v.reason };
+      if (isNewDps()) { if (v.per === 'x' && !(num(v.evn) >= 1)) return 'Enter: Every (number)'; Object.assign(d, perVal(v), { inst: v.inst, count: v.count }); }
+      if (hasN()) d.ninst = v.ninst; if (type === 'ins_claim') d.fin = !!v.fin && !!pol() && insLife(pol());
+      if (isSec()) Object.assign(d, { q: secU() && (type === 'sec_buy' || (selling() && !v.all)) ? v.q : '', all: selling() && !!v.all, rf: type === 'sec_sell' && v.sk === 'rf' });
       const accs = maOn() ? maList() : null; if (typeof accs === 'string') return accs;
       const done = n => { F.close(); toast(n > 1 ? 'Saved as ' + n + ' entries ✓' : 'Saved ✓'); ads.afterEntry(() => !!document.querySelector('#layers .layer')); };
       // THE LINES ("+"): what was typed on each, the check of it, and the entry a line is saved as

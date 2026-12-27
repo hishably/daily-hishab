@@ -27,7 +27,7 @@ const PLAIN = { expense: 'Expense', income: 'Income', credit_purchase: 'Bought o
 const whatOf = (t, them) => (them && WHAT[t.type] ? WHAT[t.type].replace('{t}', them) : PLAIN[t.type] || typeLabel(t.type));
 // The title of an entry: what the user typed in Description. A description the app wrote by itself ("Loan Given: Dhar",
 // "Make Payment") is my side's wording, so the loan's own name — or the neutral wording — is used instead.
-const titleOf = (t, what) => (t.desc && t.desc !== autoDesc(t) && t.desc !== typeLabel(t.type) ? t.desc : (t.link && (get('loan', t.link) || get('dep', t.link) || get('fdr', t.link) || {}).name) || what);
+const titleOf = (t, what) => (t.desc && t.desc !== autoDesc(t) && t.desc !== typeLabel(t.type) ? t.desc : (t.link && (get('loan', t.link) || get('dep', t.link) || get('fdr', t.link) || get('dps', t.link) || get('ins', t.link) || get('sec', t.link) || {}).name) || what);
 
 // ---------------------------------------------------------------- 1. a person's account — as its page shows it
 // The same figures and the same words as the person's page (pages.js, acts.party): Receivable / Payable, the balance,

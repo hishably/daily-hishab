@@ -64,6 +64,9 @@ const IC = {
   up: '<path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4.5 19.5h15"/>',
   sheet: '<rect x="4" y="3.5" width="16" height="17" rx="2.5"/><path d="M4 9.5h16M4 15h16M10 9.5v11"/>',
   shield: '<path d="M12 3 4.5 6v5.5c0 4.5 3.1 8 7.5 9.5 4.4-1.5 7.5-5 7.5-9.5V6z"/><path d="m9 12 2.2 2.2L15.2 10"/>',
+  candle: '<path d="M7 3.5v3M7 15.5v5M17 3.5v5M17 14.5v6"/><rect x="4.5" y="6.5" width="5" height="9" rx="1.3"/><rect x="14.5" y="8.5" width="5" height="6" rx="1.3"/>',
+  cal: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="M8 14h.01M12 14h.01M16 14h.01M8 17.5h.01M12 17.5h.01"/>',
+  layers: '<path d="m12 3 9 4.8-9 4.8-9-4.8z"/><path d="m3 12.4 9 4.8 9-4.8"/><path d="m3 16.9 9 4.8 9-4.8"/>',
   coins: '<ellipse cx="9" cy="7.5" rx="5.5" ry="3"/><path d="M3.5 7.5v4.5c0 1.7 2.5 3 5.5 3M3.5 12v4.5c0 1.7 2.5 3 5.5 3"/><ellipse cx="15.5" cy="14" rx="5" ry="2.8"/><path d="M10.5 14v3.7c0 1.5 2.2 2.8 5 2.8s5-1.3 5-2.8V14"/>'
 };
 IC.cart = IC.bag;                                // the old name of the shopping icon
@@ -106,7 +109,7 @@ export function render() {
   if (keep) { const el = main.querySelector('[data-keep="' + keep + '"]'); if (el) { el.focus(); try { el.setSelectionRange(pos, pos); } catch (e) { /* not a text box */ } } }
   $('#title').textContent = p.title; { const ht = $('#hTitle'); if (ht) ht.textContent = p.title; }      // phone: the page's name beside the logo (PC: #title)
   $$('.chips', main).forEach(c => { const on = c.querySelector('.chip.on'); if (on) c.scrollLeft = on.offsetLeft - (c.clientWidth - on.offsetWidth) / 2; });
-  $$('[data-nav]').forEach(b => b.classList.toggle('on', b.dataset.nav === view.page));
+  $$('[data-nav]').forEach(b => b.classList.toggle('on', b.dataset.nav === (p.nav || view.page)));      // p.nav: a page with no line of its own in the menus lights the one it is opened from
   stack.forEach(L => { if (L.render && !L.el.contains(document.activeElement)) L.set(L.render()); else if (L.onData) L.onData(); });      // (onData: a form that shows figures of the book brings them up to date)
 }
 export function showPage(name, arg, isBack) {

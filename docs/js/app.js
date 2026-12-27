@@ -8,17 +8,20 @@ import { route } from './gate.js';
 import './form.js';
 import { txRow, nm } from './pages.js';
 import { bookXlsx } from './pages2.js';
+import './i18n.js';                       // Bangla, when it is chosen in Settings (it starts before the first screen)
+import './masters.js';                    // Masters & Categories: everything that can be added, in one place
 import { syncText } from './settings.js';
 import { lc, money, setMain } from './util.js';
 
 // page, icon, name, icon colour (in menus)
 const NAV = [['dashboard', 'home', 'Dashboard', ''], ['entries', 'list', 'Entries', 'bl'], ['income', 'in', 'Income', 'g'], ['expense', 'out', 'Expense', 'rd'], ['payments', 'pay', 'Payments', 'vi'], ['accounts', 'bank', 'Accounts', ''], ['people', 'users', 'Debts & Credits', 'o'], ['shopping', 'bag', 'Shopping List', 'bl'],
-  ['investments', 'trend', 'Investments', 'g'], ['projects', 'folder', 'Projects', 'o'], ['reports', 'chart', 'Reports', 'vi'], ['tax', 'tax', 'Income Tax', 'rd'], ['categories', 'tag', 'Categories', 'bl'], ['settings', 'sliders', 'Settings', 'n']];
+  ['investments', 'trend', 'Investments', 'g'], ['projects', 'folder', 'Projects', 'o'], ['reports', 'chart', 'Reports', 'vi'], ['tax', 'tax', 'Income Tax', 'rd'], ['masters', 'layers', 'Masters & Categories', 'vi'], ['settings', 'sliders', 'Settings', 'n']];
+// (build 37: “Categories” has no line of its own in the menus any more — its page is opened from Masters & Categories, which also adds a category)
 $('#snav').innerHTML = NAV.map(n => '<button class="ni" data-a="nav" data-nav="' + n[0] + '"><i>' + ic(n[1], 19) + '</i>' + n[2] + '</button>').join('');
 $$('[data-ic]').forEach(el => { el.innerHTML = ic(el.dataset.ic, +el.dataset.size || 22, el.dataset.size ? 2.4 : 1.9); });
 const mi = (icon, cls, text) => ico(icon, cls) + ' ' + text;
 
-// the round + (and “Add Entry” at the top of a PC): the ten choices — acts.plus is in form.js
+// the round + (and “Add Entry” at the top of a PC): the choices — acts.plus is in form.js
 acts.more = () => menu('All pages', NAV.filter(n => ['dashboard', 'shopping', 'entries'].indexOf(n[0]) < 0).map(n => [mi(n[1], n[3], n[2]), () => showPage(n[0])]));
 acts.me = () => showPage('settings');
 // The monthly Excel report (sync.js → monthlyReport) is the same file as "Export everything to Excel", for last month.

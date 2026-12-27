@@ -9,11 +9,15 @@
 //   to, recv, rate   transfer: destination account, units arriving there, ৳ per 1 foreign unit
 //   paid  credit purchase (বাকি): the part paid now
 //   net   settlement: amount netted off   ·   principal: deposit withdrawal
+//   n     an instalment of a DPS / a premium of an insurance policy: how many instalments it pays for (left out = 1)
+//   fin   an insurance claim: it ends the policy (matured, surrendered, final claim)
+//   q     shares / bonds bought or sold: the number of units   ·   all: a sale of everything that is left   ·   rf: money that came back and is not a sale (an IPO refund)
 //   kind  'fee' (service fee of entry `link`) | 'emi' (card interest / processing fee)
 //   st    '' live | 'R' reversed | 'X' replaced by an edit
-import { num, r2, lc, ymd, byDateDesc, byDateAsc, MAIN } from './util.js';
+import { num, r2, lc, ymd, isDate, byDateDesc, byDateAsc, MAIN } from './util.js';
+const r4 = x => Math.round(num(x) * 10000) / 10000;       // units of a share or a fund
 
-export const INCOME_TYPES = ['income', 'profit_received', 'fdr_interest'];
+export const INCOME_TYPES = ['income', 'profit_received', 'fdr_interest', 'sec_income'];      // sec_income: a dividend, a coupon (build 38)
 export const EXPENSE_TYPES = ['expense', 'credit_purchase', 'gift'];
 // GIFT & DONATION — money given away: an expense like any other (Expense page, Dashboard, a project's cost), with its kind
 // kept on the entry (t.gk). The tax report reads the kind: a Zakat and a Donation are offered for the tax rebate, and
@@ -38,8 +42,41 @@ export const SIGNED_TYPES = ['adjustment', 'opening_balance'];
 export const BASIC_TYPES = ['income', 'expense', 'gift', 'credit_purchase', 'add_receivable', 'add_payable', 'receive_payment', 'make_payment',
   'advance_payment', 'pay_bill', 'new_investment', 'profit_received', 'capital_withdrawal', 'adjustment', 'opening_balance'];
 // an entry that opens a record of its own (the loan, the deposit, the FDR), and the entries that belong to one
-export const OWNER = { loan_given: 'loan', loan_received: 'loan', new_deposit: 'dep', new_fdr: 'fdr' };
-export const LINKED_TYPES = ['deposit_withdrawal', 'fdr_interest', 'loan_repay_received', 'loan_repay_paid'];
+export const OWNER = { loan_given: 'loan', loan_received: 'loan', new_deposit: 'dep', new_fdr: 'fdr', new_dps: 'dps' };
+export const LINKED_TYPES = ['deposit_withdrawal', 'fdr_interest', 'loan_repay_received', 'loan_repay_paid', 'deposit_add', 'ins_premium', 'ins_claim', 'sec_buy', 'sec_sell', 'sec_income'];
+// SAVINGS (build 37) — the three kinds of money put away with a bank: a Deposit (savings), an FDR and a DPS. Each is a record of
+// its own collection, opened by its own entry (SAVING_OPEN). All three take MORE DEPOSITS after they are opened (an entry
+// "deposit_add", tied to the record): what is in one = its opening entry + every deposit added, until it is withdrawn.
+// A DPS is a scheme: an instalment (inst) every so often (every + unit: 1 m = monthly, 1 w = weekly, 3 m … any period), for so
+// many instalments (count; 0 = open). A deposit may be more than the instalment — some banks take more — and says how many
+// instalments it pays for (t.n; 1 unless typed). What is due next comes from the instalments paid for (schedule).
+export const SAVINGS = ['dep', 'fdr', 'dps'];
+export const SAVING_OPEN = { dep: 'new_deposit', fdr: 'new_fdr', dps: 'new_dps' };
+export const SAVING_NAME = { dep: 'Deposit', fdr: 'FDR', dps: 'DPS' };
+export const savingOf = (B, id) => (id ? SAVINGS.find(c => B[c] && B[c][id] && !B[c][id].d) || '' : '');
+// INSURANCE (build 37) — a policy is a record (collection "ins") made in its own form; its entries are tied to it by `link`.
+//   · A SAVINGS policy (kind 'life': life, endowment, pension — it pays back): a premium (ins_premium) is not an expense. It is
+//     money put away, counted in net worth as "premiums paid" (D.ins[id].value). What comes back (ins_claim) first gives the
+//     premiums back; what is beyond them is income (D.insGain). A policy that ends with premiums not given back — its last
+//     claim (t.fin), or closed by hand — loses them: an expense on that day (D.insLoss), like an investment closed with capital in it.
+//   · A PROTECTION policy (kind 'general': health, motor, fire, travel, term life — nothing comes back unless there is a claim):
+//     its premium IS an ordinary Expense and its claim an ordinary Income, each tied to the policy. So every page and report
+//     counts them as it counts any expense or income, and the policy only adds them up.
+export const insLife = p => !!p && p.kind !== 'general';
+// SHARES & BONDS (build 38) — a security is a record (collection "sec") made in its own form; its entries are tied to it by `link`.
+//   kind: 'share' (a share: an IPO, or bought on the market) · 'fund' (mutual fund / unit) — these are held in UNITS, at a price;
+//         'govt' (government bond, treasury bond, savings certificate) · 'bond' (any other bond) — these have a rate, a coupon every so often, a maturity.
+//   · BUY (sec_buy): money out, units in (t.q). What it cost is added to the cost of the holding. An IPO application is a Buy.
+//   · SELL / REDEEM (sec_sell): money in. With units, the units sold (t.q) take their share of the cost with them — the average
+//     cost; t.all = everything that is left goes. Without units (a bond), the money first gives the cost back. What comes in above
+//     the cost that went out is income, below it a loss (D.secGain: + or −). t.rf = money that came back and is no sale — the
+//     refund of an IPO: it only lowers the cost.
+//   · DIVIDEND / COUPON (sec_income): income, like any other; t.n = how many coupons it pays for.
+//   A holding is counted in net worth at its market value (units × the price last typed) when there is a price, else at cost.
+export const SEC_KINDS = [['share', 'Share'], ['fund', 'Mutual fund / unit'], ['govt', 'Govt bond / savings certificate'], ['bond', 'Other bond']];
+export const secKind = p => (SEC_KINDS.find(k => k[0] === (p && p.kind)) || SEC_KINDS[0])[0];
+export const secUnits = p => { const k = secKind(p); return k === 'share' || k === 'fund'; };       // held in units, with a market price
+export const SEC_TYPES = ['sec_buy', 'sec_sell', 'sec_income'];
 export const COST_TYPES = ['expense', 'gift', 'credit_purchase', 'make_payment', 'pay_bill', 'advance_payment'];
 export const TYPE_LABEL = {
   income: 'Income', expense: 'Expense', credit_purchase: 'Bought on credit (বাকি)', transfer: 'Transfer',
@@ -47,9 +84,12 @@ export const TYPE_LABEL = {
   add_receivable: 'Add Receivable', add_payable: 'Add Payable', receive_payment: 'Receive Payment', make_payment: 'Make Payment',
   advance_payment: 'Advance Payment', pay_bill: 'Pay Bill', new_investment: 'New Investment', profit_received: 'Profit Received',
   capital_withdrawal: 'Capital Withdrawal', new_deposit: 'New Deposit', deposit_withdrawal: 'Deposit / FDR Withdrawal', new_fdr: 'New FDR',
+  new_dps: 'New DPS', deposit_add: 'Deposit / Instalment', ins_premium: 'Insurance Premium', ins_claim: 'Insurance Claim / Maturity',
+  sec_buy: 'Shares / Bonds Bought', sec_sell: 'Shares / Bonds Sold', sec_income: 'Dividend / Coupon',
   fdr_interest: 'Interest Received', adjustment: 'Adjustment', opening_balance: 'Opening Balance', settlement: 'Net Settlement',
   gift: 'Gift & Donation',
-  capital_loss: 'Investment loss'              // not an entry: the capital still in an investment when it was closed (derive → D.invLoss)
+  capital_loss: 'Investment loss',             // not an entry: the capital still in an investment when it was closed (derive → D.invLoss)
+  ins_loss: 'Insurance loss'                   // not an entry: the premiums a savings policy did not give back when it ended (derive → D.insLoss)
 };
 export const typeLabel = t => TYPE_LABEL[t] || String(t || '').replace(/_/g, ' ');
 const PERSON_MAP = {
@@ -86,15 +126,19 @@ export function accMoves(B, t) {
 
 // ---------------------------------------------------------------- everything derived from the entries
 export function derive(B) {
-  const D = { acc: {}, ppl: {}, prj: {}, inv: {}, loan: {}, dep: {}, fdr: {}, byLink: {}, live: [], feeKind: {}, parentOf: {}, intHeld: 0, intGiven: 0, intPay: 0 };
+  const D = { acc: {}, ppl: {}, prj: {}, inv: {}, loan: {}, dep: {}, fdr: {}, dps: {}, ins: {}, sec: {}, byLink: {}, live: [], feeKind: {}, parentOf: {}, intHeld: 0, intGiven: 0, intPay: 0 };
   const each = (c, f) => { const o = B[c]; for (const k in o) if (!o[k].d) f(o[k]); };
   each('acc', a => { D.acc[a.id] = 0; });
   each('ppl', p => { D.ppl[p.id] = { recv: 0, pay: 0, lrecv: 0, lpay: 0, stl: 0 }; });
   each('prj', p => { D.prj[p.id] = { inc: 0, incUsd: 0, exp: 0 }; });
   each('inv', v => { D.inv[v.id] = { cap: 0, profit: 0 }; });
   each('loan', l => { D.loan[l.id] = { paid: 0, status: l.st || 'Active' }; });
-  each('dep', d => { D.dep[d.id] = { principal: num(d.principal), interest: 0, status: d.st || 'Active' }; });
-  each('fdr', f => { D.fdr[f.id] = { principal: num(f.principal), interest: 0, status: f.st || 'Active' }; });
+  // principal = what is in it now · paid = everything put in (its opening + the deposits added) · n = instalments paid for (a DPS)
+  SAVINGS.forEach(c => each(c, d => { D[c][d.id] = { principal: num(d.principal), paid: num(d.principal), adds: 0, n: 0, interest: 0, status: d.st || 'Active' }; }));
+  // paid = premiums paid · got = received back · value = premiums of a savings policy still in it (net worth) · n = premiums paid for
+  // units held · cost of what is held · value (market, or cost) · gain (value − cost) · bought, sold (money) · real (profit and loss of the sales) · income (dividends, coupons) · n (coupons paid for)
+  each('sec', p => { D.sec[p.id] = { units: 0, cost: 0, value: 0, gain: 0, bought: 0, sold: 0, real: 0, income: 0, n: 0, status: p.st === 'Closed' ? 'Closed' : 'Active' }; });
+  each('ins', p => { D.ins[p.id] = { paid: 0, got: 0, value: 0, n: 0, life: insLife(p), status: p.st === 'Closed' ? 'Closed' : 'Active', closed: '' }; });
   const bump = (o, k, f, v) => { if (o[k]) o[k][f] = r2(o[k][f] + v); };
 
   each('tx', t => {
@@ -115,7 +159,11 @@ export function derive(B) {
     }
     if (type === 'profit_received' && t.inv) bump(D.inv, t.inv, 'profit', abs);
     if ((type === 'loan_repay_received' || type === 'loan_repay_paid') && t.link) bump(D.loan, t.link, 'paid', abs);
-    if (type === 'fdr_interest' && t.link) { bump(D.fdr, t.link, 'interest', abs); bump(D.dep, t.link, 'interest', abs); }    // interest of an FDR, or of a deposit
+    if (type === 'fdr_interest' && t.link) SAVINGS.forEach(c => bump(D[c], t.link, 'interest', abs));    // interest of an FDR, of a deposit, or of a DPS
+    if (type === 'sec_income' && t.link && D.sec[t.link]) { const o = D.sec[t.link]; o.income = r2(o.income + abs); o.n += t.n === undefined ? 1 : num(t.n); }
+    if (type === 'deposit_add' && t.link) SAVINGS.forEach(c => { bump(D[c], t.link, 'adds', abs); if (D[c][t.link]) D[c][t.link].n += t.n === undefined ? 1 : num(t.n); });
+    // a protection policy: its premium is an Expense and its claim an Income, tied to the policy
+    if (t.link && D.ins[t.link] && !D.ins[t.link].life) { const p = D.ins[t.link]; if (type === 'expense') { p.paid = r2(p.paid + abs); p.n += t.n === undefined ? 1 : num(t.n); } else if (type === 'income') p.got = r2(p.got + abs); }
     if (isHeld(t)) D.intHeld = r2(D.intHeld + abs); else if (isRelease(t)) D.intGiven = r2(D.intGiven + abs);
   });
   D.intPay = r2(D.intHeld - D.intGiven);              // interest still to give away
@@ -126,12 +174,13 @@ export function derive(B) {
     if (create.length && create.every(t => !isLive(t))) D.loan[l.id].status = 'Cancelled';
     else D.loan[l.id].status = D.loan[l.id].paid >= num(l.amount) - 0.005 ? 'Settled' : 'Active';
   });
-  [['dep', 'new_deposit'], ['fdr', 'new_fdr']].forEach(p => each(p[0], d => {
-    const lk = D.byLink[d.id] || [], cr = lk.find(t => t.type === p[1]), o = D[p[0]][d.id];
-    if (!cr) return;                                  // very old record with no creating entry: keep what is stored
-    if (!isLive(cr)) { o.principal = 0; o.status = 'Reversed'; return; }
+  SAVINGS.forEach(c => each(c, d => {
+    const lk = D.byLink[d.id] || [], cr = lk.find(t => t.type === SAVING_OPEN[c]), o = D[c][d.id];
+    if (!cr) { o.paid = r2(o.paid + o.adds); if (o.status === 'Active') o.principal = o.paid; return; }      // very old record with no creating entry: keep what is stored (+ what was added)
+    if (!isLive(cr)) { o.principal = 0; o.paid = 0; o.status = 'Reversed'; return; }
+    o.paid = r2(Math.abs(num(cr.amt)) + o.adds); o.n += cr.n === undefined ? 1 : num(cr.n);
     if (lk.some(t => t.type === 'deposit_withdrawal' && isLive(t))) { o.principal = 0; o.status = 'Withdrawn'; }
-    else { o.principal = Math.abs(num(cr.amt)); o.status = 'Active'; }
+    else { o.principal = o.paid; o.status = 'Active'; }
   }));
 
   // service fees: what kind of cost is each one?
@@ -156,6 +205,37 @@ export function derive(B) {
   // (It is not an entry: it follows the status, so making the investment Active again takes the loss away.)
   each('inv', v => { const c = D.inv[v.id].cap; if (v.st !== 'Closed' || !(c > 0.004)) return; const date = /^\d{4}-\d{2}-\d{2}$/.test(v.closed || '') ? v.closed : ymd(new Date(num(v.u) || Date.now()));
     D.invLoss[v.id] = { date, amount: c, t: { id: 'IL' + v.id, type: 'capital_loss', date, desc: 'Closed with capital still in it — ' + v.name, amt: -c, inv: v.id, cat: '', sub: '', acc: '', person: '', prj: '', syn: 1 } }; });
+  // SAVINGS POLICIES, oldest entry first (on one date, a premium comes before a claim): a premium adds to what is in the policy;
+  // a claim first gives the premiums back, and what is beyond them is income (D.insGain). The claim that ends the policy (fin),
+  // or a policy closed by hand, loses the premiums still in it: an expense on that day (D.insLoss) — it follows the entries and
+  // the status, so reversing the claim, or making the policy active again, takes the loss away.
+  D.insGain = {}; D.insLoss = {};
+  const lost = (p, o, date) => { const c = o.value; o.value = 0; o.status = 'Closed'; o.closed = date; if (!(c > 0.004)) return;
+    D.insLoss[p.id] = { date, amount: c, t: { id: 'XL' + p.id, type: 'ins_loss', date, desc: 'Ended with premiums not given back — ' + p.name, amt: -c, pol: p.id, cat: '', sub: '', acc: '', person: '', prj: '', inv: '', syn: 1 } }; };
+  D.live.filter(t => t.link && D.ins[t.link] && D.ins[t.link].life && (t.type === 'ins_premium' || t.type === 'ins_claim'))
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (a.type === 'ins_premium' ? 0 : 1) - (b.type === 'ins_premium' ? 0 : 1) || byDateAsc(a, b)))
+    .forEach(t => { const o = D.ins[t.link], a = Math.abs(num(t.amt));
+      if (t.type === 'ins_premium') { o.paid = r2(o.paid + a); o.value = r2(o.value + a); o.n += t.n === undefined ? 1 : num(t.n); return; }
+      const back = Math.min(a, o.value), gain = r2(a - back); o.value = r2(o.value - back); o.got = r2(o.got + a);
+      if (gain > 0.004) D.insGain[t.id] = gain;
+      if (t.fin && o.status === 'Active') lost(B.ins[t.link], o, t.date); });
+  each('ins', p => { const o = D.ins[p.id]; if (!o.life || p.st !== 'Closed' || o.closed) return; lost(p, o, isDate(p.closed) ? p.closed : ymd(new Date(num(p.u) || Date.now()))); });
+  // SHARES & BONDS, oldest entry first (on one date, what is bought comes before what is sold). See SEC_KINDS above.
+  D.secGain = {}; D.secOut = {};
+  D.live.filter(t => t.link && D.sec[t.link] && (t.type === 'sec_buy' || t.type === 'sec_sell'))
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (a.type === 'sec_buy' ? 0 : 1) - (b.type === 'sec_buy' ? 0 : 1) || byDateAsc(a, b)))
+    .forEach(t => { const o = D.sec[t.link], a = Math.abs(num(t.amt)), q = Math.max(0, num(t.q));
+      if (t.type === 'sec_buy') { o.units = r4(o.units + q); o.cost = r2(o.cost + a); o.bought = r2(o.bought + a); return; }
+      let out;                                    // the cost that goes out with this sale
+      if (t.rf) out = Math.min(a, o.cost);        // a refund: only the cost comes down (what is beyond it is income)
+      else if (t.all || (o.units > 1e-9 && q >= o.units - 1e-9)) { out = o.cost; o.units = 0; }
+      else if (o.units > 1e-9 && q > 0) { out = r2(o.cost * q / o.units); o.units = r4(o.units - q); }
+      else out = Math.min(a, o.cost);             // no units: the money first gives the cost back
+      o.cost = r2(o.cost - out); o.sold = r2(o.sold + a); D.secOut[t.id] = out;
+      const g = r2(a - out); if (Math.abs(g) > 0.004) { D.secGain[t.id] = g; o.real = r2(o.real + g); } });
+  each('sec', p => { const o = D.sec[p.id], pr = num(p.price);
+    o.value = secUnits(p) && pr > 0 && o.units > 1e-9 ? r2(o.units * pr) : o.cost; o.gain = r2(o.value - o.cost);
+    if (o.status === 'Active' && o.bought > 0 && o.cost < 0.005 && o.units < 1e-9) o.status = 'Sold'; });      // all of it went: it is open again with the next Buy
   D.fxv = fxValuation(B, D);
   D.bdt = t => { const v = D.fxv[t.id]; return v && INCOME_TYPES.indexOf(t.type) >= 0 && isLive(t) ? v.value : num(t.amt); };
   D.isIncomeCharge = t => { const k = D.feeKind[t.id]; return k === 'income' || k === 'withdraw'; };
@@ -253,7 +333,7 @@ export function fxValuation(B, D) {
 
 // ---------------------------------------------------------------- balance sheet figures
 export function balances(B, D) {
-  const r = { cash: 0, bankMfs: 0, walletBdt: 0, otherBdt: 0, foreign: {}, foreignBdt: 0, cc: 0, inv: 0, prof: 0, rec: 0, pay: 0, dep: 0, fdr: 0 };
+  const r = { cash: 0, bankMfs: 0, walletBdt: 0, otherBdt: 0, foreign: {}, foreignBdt: 0, cc: 0, inv: 0, prof: 0, rec: 0, pay: 0, dep: 0, fdr: 0, dps: 0, ins: 0, sec: 0, secCost: 0 };
   for (const id in D.acc) {
     const a = B.acc[id];                    // an inactive account is counted too: the money in it is still yours
     const b = D.acc[id], c = accCur(B, id), bdt = c === 'BDT' ? b : b * rateOf(B, c);
@@ -264,10 +344,11 @@ export function balances(B, D) {
   r.liquid = r.cash + r.bankMfs + r.walletBdt + r.otherBdt;
   for (const id in D.inv) { const v = B.inv[id]; if (v.st === 'Closed') continue; r.inv += D.inv[id].cap + num(v.gain); r.prof += D.inv[id].profit; }
   for (const id in D.ppl) { const o = owed(D.ppl[id]); r.rec += o.asset; r.pay += o.liab; }
-  for (const id in D.dep) if (D.dep[id].status === 'Active') r.dep += D.dep[id].principal;
-  for (const id in D.fdr) if (D.fdr[id].status === 'Active') r.fdr += D.fdr[id].principal;
+  SAVINGS.forEach(c => { for (const id in D[c]) if (D[c][id].status === 'Active') r[c] += D[c][id].principal; });
+  for (const id in D.ins) r.ins += D.ins[id].value;      // savings policies: the premiums still in them
+  for (const id in D.sec) { r.sec += D.sec[id].value; r.secCost += D.sec[id].cost; }      // shares & bonds: at market value where a price is known, else at cost
   r.intPay = D.intPay || 0;                         // interest kept as a payable, not yet given away
-  r.netWorth = r.liquid + r.foreignBdt + r.cc + r.inv + r.rec - r.pay - r.intPay + r.dep + r.fdr;
+  r.netWorth = r.liquid + r.foreignBdt + r.cc + r.inv + r.rec - r.pay - r.intPay + r.dep + r.fdr + r.dps + r.ins + r.sec;
   Object.keys(r).forEach(k => { if (typeof r[k] === 'number') r[k] = r2(r[k]); });
   return r;
 }
@@ -351,7 +432,7 @@ export function unassignedCosts(B, D, from, to) {
 }
 // The name an income is listed under: its category; for investment profit, the investment; else the entry type.
 export const srcLabel = (B, t) => (t.cat && B.cat[t.cat] && !B.cat[t.cat].d && B.cat[t.cat].name) || (t.inv && B.inv[t.inv] && !B.inv[t.inv].d && B.inv[t.inv].name) ||
-  (t.type === 'receive_payment' ? 'Payments received' : t.type === 'deposit_withdrawal' ? 'Deposit / FDR profit' : typeLabel(t.type));
+  (t.type === 'receive_payment' ? 'Payments received' : t.type === 'deposit_withdrawal' ? 'Deposit / FDR profit' : t.type === 'ins_claim' ? 'Insurance benefit' : t.type === 'sec_sell' ? 'Capital gain — shares & bonds' : typeLabel(t.type));
 // Taxable income for an income year: per income category (no project), per project, and withdrawal charges.
 export function taxNet(B, D, from, to) {
   const R = { cats: {}, projects: {}, wd: 0 };
@@ -415,6 +496,7 @@ export function payExpense(B, D) {
 //     by the project when it was booked.
 //   · Deposit / FDR withdrawal: what came back above the principal (the profit).
 //   · Capital Withdrawal: what was taken beyond the capital still in the investment (D.invGain).
+//   · Insurance Claim / Maturity of a savings policy: what came back beyond the premiums paid (D.insGain).
 export function otherIncome(B, D) {
   if (D._oin) return D._oin;
   const out = {}, M = D.match.E;
@@ -422,6 +504,8 @@ export function otherIncome(B, D) {
     if (t.type === 'receive_payment') { const a = r2(Math.abs(num(t.amt))), m = M[t.id] || { parts: [], extra: a }; let v = D.prjOf(t) ? 0 : m.extra; m.parts.forEach(x => { if (!x.prj && x.k === 'ar') v += x.a; }); if (v > 0.004) out[t.id] = r2(v); }
     else if (t.type === 'deposit_withdrawal') { const g = savingGain(t); if (g > 0.004) out[t.id] = g; }
     else if (t.type === 'capital_withdrawal' && D.invGain[t.id] && !D.prjOf(t)) out[t.id] = D.invGain[t.id];
+    else if (t.type === 'ins_claim' && D.insGain[t.id]) out[t.id] = D.insGain[t.id];       // what a savings policy gave back beyond its premiums
+    else if (t.type === 'sec_sell' && D.secGain[t.id] > 0.004) out[t.id] = D.secGain[t.id];  // shares / bonds sold for more than they cost
   });
   return (D._oin = out);
 }
@@ -450,6 +534,7 @@ export function expenseRows(B, D, from, to, opts = {}) {
     const pay = PX[t.id];
     if (D.prjOf(t) && !pay) return;
     if (t.type === 'deposit_withdrawal') { const g = savingGain(t); if (g < -0.004) rows.push({ t, amount: -g, due: 0, byCard: false, pay: false, loss: true }); return; }
+    if (t.type === 'sec_sell') { const g = D.secGain[t.id] || 0; if (g < -0.004) rows.push({ t, amount: -g, due: 0, byCard: false, pay: false, loss: true }); return; }      // sold for less than it cost
     if (!pay && (EXPENSE_TYPES.indexOf(t.type) < 0 || D.isIncomeCharge(t) || (isRelease(t) && !opts.tax))) return;
     const byCard = !!(t.acc && B.acc[t.acc] && B.acc[t.acc].type === 'cc');
     let a = Math.abs(D.bdt(t)), due = 0;
@@ -459,7 +544,7 @@ export function expenseRows(B, D, from, to, opts = {}) {
     if (a <= 0) return;
     rows.push({ t, amount: a, due, byCard, pay: !!pay });
   });
-  for (const id in D.invLoss) { const x = D.invLoss[id]; if (x.date >= from && x.date <= to) rows.push({ t: x.t, amount: x.amount, due: 0, byCard: false, pay: false, loss: true }); }
+  [D.invLoss, D.insLoss].forEach(L => { for (const id in L) { const x = L[id]; if (x.date >= from && x.date <= to) rows.push({ t: x.t, amount: x.amount, due: 0, byCard: false, pay: false, loss: true }); } });
   return rows;
 }
 // rows = income entries that are not for a project, and the other income (otherIncome: other = true) · charges = fees
@@ -493,10 +578,11 @@ export function periodSummary(B, D, from, to) {
     else if (t.type === 'receive_payment') { if (!t.so) rec += Math.abs(a); }                    // Received / Paid = payments only, the same figures as the
     else if (t.type === 'make_payment' || t.type === 'pay_bill') { if (!t.so) pay += Math.abs(a); }  // Payments page (not loan repayments; not set-offs: no money moved)
     else if (t.type === 'deposit_withdrawal') { const g = savingGain(t); if (g < 0) loss -= g; }
+    else if (t.type === 'sec_sell') { const g = D.secGain[t.id] || 0; if (g < 0) loss -= g; }
     if (PX[t.id]) payExp += PX[t.id].full;                  // payments that are expenses (see payExpense)
     if (PI[t.id]) othInc += PI[t.id];                       // payments received that are income, deposit profit, investment gain
   });
-  for (const id in D.invLoss) { const x = D.invLoss[id]; if (x.date >= from && x.date <= to) loss += x.amount; }
+  [D.invLoss, D.insLoss].forEach(L => { for (const id in L) { const x = L[id]; if (x.date >= from && x.date <= to) loss += x.amount; } });
   exp += payExp + loss; inc += othInc;
   const prj = projectProfits(B, D, from, to).reduce((x, p) => x + p.profit, 0); inc += prj;
   return { inc: r2(inc), exp: r2(exp), rec: r2(rec), pay: r2(pay), chg: r2(chg), prj: r2(prj), payExp: r2(payExp), othInc: r2(othInc), loss: r2(loss), net: r2(inc - exp), all: { inc: r2(all.inc), exp: r2(all.exp), chg: r2(all.chg) } };
@@ -510,8 +596,40 @@ export function refCount(B, D, coll, id) {
     else if (coll === 'prj' && t.prj === id) n++;
     else if (coll === 'inv' && t.inv === id) n++;
     else if (coll === 'cat' && (t.cat === id || t.sub === id)) n++;
-    else if ((coll === 'dep' || coll === 'fdr' || coll === 'loan') && t.link === id) n++;
+    else if ((coll === 'dep' || coll === 'fdr' || coll === 'dps' || coll === 'ins' || coll === 'sec' || coll === 'loan') && t.link === id) n++;
   });
   return n;
 }
 export const findByName = (B, coll, name, extra) => { const q = lc(name); for (const id in B[coll]) { const r = B[coll][id]; if (!r.d && lc(r.name) === q && (!extra || extra(r))) return r; } return null; };
+
+// ---------------------------------------------------------------- a scheme: so much, every so often (a DPS, the premiums of a policy)
+// every + unit say how often: unit 'd' day · 'w' week · 'm' month · 'y' year — 1 m = monthly, 3 m = every three months, 2 w = every
+// two weeks … any period. every 0 = once (a single premium).
+export const PERIOD_UNITS = { d: ['day', 'days'], w: ['week', 'weeks'], m: ['month', 'months'], y: ['year', 'years'] };
+export const periodOf = r => { const u = PERIOD_UNITS[r && r.unit] ? r.unit : 'm', e = r && r.every !== undefined && r.every !== '' ? Math.max(0, Math.round(num(r.every))) : 1; return { every: e, unit: u }; };
+// "month" · "3 months" · "week" — as in "৳1,000 every month"; '' when it is paid once
+export const periodWords = r => { const p = periodOf(r); return !p.every ? '' : p.every === 1 ? PERIOD_UNITS[p.unit][0] : p.every + ' ' + PERIOD_UNITS[p.unit][1]; };
+// the date instalment number k falls due (k = 0: the first one, on the day it was opened). A month that is too short ends it: 31 Jan → 28 Feb.
+export function dueDate(start, r, k) {
+  if (!isDate(start)) return ''; const p = periodOf(r), a = start.split('-').map(Number), n = k * p.every;
+  if (p.unit === 'd' || p.unit === 'w') return ymd(new Date(a[0], a[1] - 1, a[2] + n * (p.unit === 'w' ? 7 : 1)));
+  const mm = n * (p.unit === 'y' ? 12 : 1), last = new Date(a[0], a[1] - 1 + mm + 1, 0).getDate();
+  return ymd(new Date(a[0], a[1] - 1 + mm, Math.min(a[2], last)));
+}
+// Where a scheme stands on a day. r = the record (opened, every, unit, count) · covered = the instalments paid for.
+// → { per: the period in words, total: instalments of the scheme (0 = open), due: fallen due by that day, behind: due and not paid,
+//     ahead: paid before they fell due, next: the date the next unpaid one falls due ('' = all paid, or paid once), done }
+export function schedule(r, covered, asOf) {
+  const p = periodOf(r), total = Math.max(0, Math.round(num(r && r.count))), start = r && r.opened, out = { per: periodWords(r), total, due: 0, behind: 0, ahead: 0, next: '', done: false };
+  covered = Math.max(0, num(covered)); if (!isDate(start) || !isDate(asOf)) return out;
+  if (!p.every) { out.due = 1; out.total = 1; out.done = covered >= 1; out.behind = out.done ? 0 : 1; out.next = out.done ? '' : start; return out; }
+  if (asOf >= start) { let k = Math.max(0, Math.floor((Date.parse(asOf) - Date.parse(start)) / 864e5 / (p.every * { d: 1, w: 7, m: 31, y: 366 }[p.unit])));
+    for (let i = 0; i < 400 && dueDate(start, r, k + 1) <= asOf; i++) k++; out.due = k + 1; }
+  if (total) out.due = Math.min(out.due, total);
+  out.done = total > 0 && covered >= total; out.behind = Math.max(0, out.due - Math.floor(covered)); out.ahead = Math.max(0, Math.floor(covered) - out.due);
+  out.next = out.done ? '' : dueDate(start, r, Math.floor(covered));
+  return out;
+}
+
+// The coupons of a bond: the first falls due one period after it was bought (not on that day, as an instalment does).
+export function couponSchedule(p, covered, asOf) { return schedule(Object.assign({}, p, { opened: p && isDate(p.opened) && periodOf(p).every ? dueDate(p.opened, p, 1) : p && p.opened }), covered, asOf); }

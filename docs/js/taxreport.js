@@ -2,7 +2,7 @@
 // natural person (IT-11GA2023: its serial numbers, Schedules 1–5, IT-10BB2023 and IT-10B2023), so the taxpayer can
 // copy the figures line by line. The online e-Return asks for the same items in the same order.
 // Everything here is an estimate made from the entries in the book. No DOM in this file.
-import { derive, balances, taxNet, expenseRows, EXPENSE_TYPES, rateOf, giftKind } from './ledger.js';
+import { derive, balances, taxNet, expenseRows, EXPENSE_TYPES, rateOf, giftKind, secKind } from './ledger.js';
 import { fyRange, calcTax } from './tax.js';
 import { num, r2, money, niceDate } from './util.js';
 
@@ -37,22 +37,34 @@ export function taxCalc(B, D, T, y) {
   let gross = 0, tInc = 0, tCost = 0, tChg = 0;
   rows.forEach(x => { if (x.on) { gross += Math.max(0, x.net); tInc += x.inc; tCost += x.cost; tChg += x.chg; } });
   const wd = Math.min(N.wd, gross); gross = Math.max(0, gross - wd);
-  let dps = 0, don = 0;
-  D.live.forEach(t => { if (t.date < R.from || t.date > R.to) return; if (t.type === 'new_deposit') dps += Math.abs(num(t.amt)); if (EXPENSE_TYPES.indexOf(t.type) >= 0 && (t.type === 'gift' ? t.gk === 'zakat' || t.gk === 'donation' : /donation|zakat|charity/i.test(catName(t.cat) + ' ' + catName(t.sub)))) don += Math.abs(D.bdt(t)); });
-  const dpsE = Math.min(dps, 120000), manual = num((T.manualInv || {})[y]), elig = dpsE + don + manual, res = calcTax(gross, y, T, elig);
-  return { R, rows, gross, tInc, tCost, tChg, wd, dps, dpsE, don, manual, elig, res };
+  // DPS: what was deposited in the year — a deposit or a DPS opened, an instalment, a deposit added (not into an FDR).
+  // LIFE INSURANCE: the premiums of the savings policies paid in the year; for each policy at most 10% of its sum assured (when that is known).
+  // SHARES, FUNDS, GOVERNMENT SECURITIES: what was bought in the year of those ticked “counts for the tax rebate”, less what an IPO refunded;
+  // mutual funds / units at most ৳5,00,000, government securities and savings certificates together at most ৳5,00,000.
+  let dps = 0, don = 0, life = 0, lifeE = 0; const prem = {}, sk = { share: 0, fund: 0, govt: 0, bond: 0 };
+  D.live.forEach(t => { if (t.date < R.from || t.date > R.to) return; if (t.type === 'new_deposit' || t.type === 'new_dps' || (t.type === 'deposit_add' && t.link && !B.fdr[t.link])) dps += Math.abs(num(t.amt));
+    if (t.type === 'ins_premium' && t.link && t.acc) prem[t.link] = (prem[t.link] || 0) + Math.abs(num(t.amt));
+    if ((t.type === 'sec_buy' || (t.type === 'sec_sell' && t.rf)) && t.link && t.acc) { const p = (B.sec || {})[t.link]; if (p && !p.d && p.rebate !== false) sk[secKind(p)] += (t.type === 'sec_buy' ? 1 : -1) * Math.abs(num(t.amt)); } if (EXPENSE_TYPES.indexOf(t.type) >= 0 && (t.type === 'gift' ? t.gk === 'zakat' || t.gk === 'donation' : /donation|zakat|charity/i.test(catName(t.cat) + ' ' + catName(t.sub)))) don += Math.abs(D.bdt(t)); });
+  Object.keys(prem).forEach(id => { const p = (B.ins || {})[id], cap = p && !p.d && num(p.sum) > 0 ? num(p.sum) * 0.1 : Infinity; life += prem[id]; lifeE += Math.min(prem[id], cap); });
+  Object.keys(sk).forEach(k => { sk[k] = Math.max(0, r2(sk[k])); });
+  const secGov = Math.min(sk.fund, 500000) + Math.min(sk.govt, 500000), secList = sk.share + sk.bond, sec = sk.share + sk.fund + sk.govt + sk.bond, secE = secGov + secList;
+  const dpsE = Math.min(dps, 120000), manual = num((T.manualInv || {})[y]), elig = dpsE + don + manual + lifeE + secE, res = calcTax(gross, y, T, elig);
+  return { R, rows, gross, tInc, tCost, tChg, wd, dps, dpsE, don, manual, life, lifeE, sec, secE, secGov, secList, elig, res };
 }
 
-// the book as it stood at the end of a day (entries, deposits and loans made later are left out)
+// the book as it stood at the end of a day (entries, deposits, policies and loans made later are left out)
 function asOf(B, date) {
   const pick = (o, f) => { const r = {}; for (const k in o) if (f(o[k])) r[k] = o[k]; return r; };
-  const B2 = Object.assign({}, B, { tx: pick(B.tx, t => t.date <= date), dep: pick(B.dep, d => !d.opened || d.opened <= date), fdr: pick(B.fdr, d => !d.opened || d.opened <= date), loan: pick(B.loan, l => !l.date || l.date <= date) });
+  const B2 = Object.assign({}, B, { tx: pick(B.tx, t => t.date <= date), dep: pick(B.dep, d => !d.opened || d.opened <= date), fdr: pick(B.fdr, d => !d.opened || d.opened <= date), dps: pick(B.dps || {}, d => !d.opened || d.opened <= date),
+    ins: (o => { const r = {}; for (const k in o) r[k] = o[k].st === 'Closed' && o[k].closed > date ? Object.assign({}, o[k], { st: 'Active' }) : o[k]; return r; })(B.ins || {}),      // a policy ended by hand after that day was still open
+    sec: B.sec || {},
+    loan: pick(B.loan, l => !l.date || l.date <= date) });
   const D2 = derive(B2), b = balances(B2, D2), inv = [];
   for (const id in D2.inv) { const v = B2.inv[id], cap = r2(D2.inv[id].cap); if (v && !v.d && cap > 0) inv.push({ name: v.name, amount: cap }); }
   const accs = []; for (const id in D2.acc) { const a = B2.acc[id], bal = D2.acc[id]; if (!a || a.d || a.type === 'cc' || !bal) continue; const c = String(a.cur || 'BDT').toUpperCase(); accs.push({ name: a.name, type: a.type, cur: c, bal, bdt: r2(c === 'BDT' ? bal : bal * rateOf(B2, c)) }); }
   const invTot = r2(inv.reduce((s, x) => s + x.amount, 0)), others = r2(b.walletBdt + b.otherBdt + b.foreignBdt), cardDue = r2(Math.max(0, -b.cc));
-  const assets = r2(b.cash + b.bankMfs + others + b.dep + b.fdr + b.rec + invTot), liab = r2(cardDue + b.pay);
-  return { date, cash: b.cash, bank: b.bankMfs, others, foreignBdt: b.foreignBdt, dep: b.dep, fdr: b.fdr, rec: b.rec, inv, invTot, cardDue, pay: b.pay, assets, liab, net: r2(assets - liab), accs };
+  const assets = r2(b.cash + b.bankMfs + others + b.dep + b.dps + b.fdr + b.ins + b.secCost + b.rec + invTot), liab = r2(cardDue + b.pay);
+  return { date, cash: b.cash, bank: b.bankMfs, others, foreignBdt: b.foreignBdt, dep: r2(b.dep + b.dps), ins: b.ins, sec: b.secCost, fdr: b.fdr, rec: b.rec, inv, invTot, cardDue, pay: b.pay, assets, liab, net: r2(assets - liab), accs };
 }
 
 // lifestyle expenses (IT-10BB): a first guess of the line from the name of the category; 0 = not matched
@@ -111,7 +123,9 @@ export function taxReportHtml(r) {
     (biz.rows.length ? '<p style="margin-top:10px"><b>Schedule 4 (business) — income summary</b></p>' + tbl(row(1, 'Sales / turnover / receipts', m(biz.inc)) + row(2, 'Gross profit', m(biz.inc - biz.cost), biz.cost ? 'after direct costs of ' + m(biz.cost) : '') + row(3, 'General, administrative, selling and other expenses', m(biz.chg + biz.wd), biz.chg + biz.wd ? 'charges on receiving and withdrawing the income' : '') + row(5, 'Net profit', m(biz.amount), '', 't')) : '') +
     '<div class="tip b">A source is under the wrong head? Change it in the list above this report in the app, then make the report again. A project that made a loss is counted as ৳0.</div>');
 
-  x += sec(3, 'Investment for tax rebate', 'Schedule 5 — investment tax credit', tbl(row(2, 'Contribution to deposit pension scheme (DPS)', m(C.dpsE), C.dps > C.dpsE ? 'You deposited ' + m(C.dps) + '; the allowable limit used is ' + m(C.dpsE) : 'New DPS deposits made in the income year') +
+  x += sec(3, 'Investment for tax rebate', 'Schedule 5 — investment tax credit', tbl((C.life ? row(1, 'Life insurance premium', m(C.lifeE), C.life > C.lifeE ? 'You paid ' + m(C.life) + '; at most 10% of the sum assured of each policy is allowed' : 'Premiums of your savings (life) policies paid in the income year') : '') + row(2, 'Contribution to deposit pension scheme (DPS)', m(C.dpsE), C.dps > C.dpsE ? 'You deposited ' + m(C.dps) + '; the allowable limit used is ' + m(C.dpsE) : 'New DPS deposits made in the income year') +
+      (C.secGov ? row(3, 'Government securities, savings certificates, unit certificates, mutual funds', m(C.secGov), 'Bought in the income year — at most ৳5,00,000 for government securities and savings certificates, and ৳5,00,000 for mutual funds and units') : '') +
+      (C.secList ? row(4, 'Securities listed with a stock exchange', m(C.secList), 'Shares bought in the income year (an IPO: what was allotted — the refund is taken off). Count only listed securities') : '') +
       row(9, 'Zakat fund / donations', m(C.don), 'Gift & Donation entries of the kind Zakat or Donation, and expenses in a category named donation, zakat or charity — keep only those the rules allow') + row(10, 'Others (life insurance, savings certificates, shares, provident fund …)', m(C.manual), 'The figure you typed under “Investment rebate” on the Income Tax page') +
       row(11, 'Total investment', m(C.elig), '', 't') + row(12, 'Amount of tax rebate', m(res.rebate), 'The lowest of 3% of total income, 15% of the investment and ৳10,00,000' + (res.rebate < res.rebateCap ? ' — limited to the gross tax' : ''))));
 
@@ -130,7 +144,7 @@ export function taxReportHtml(r) {
   const N = r.now, P = r.prev;
   x += sec(7, 'Assets and liabilities', 'IT-10B2023 — as at ' + niceDate(N.date), tbl(row('8(k)(ii)', 'Cash in hand', m(N.cash)) + row('8(k)(i)', 'Bank balance (banks and mobile banking)', m(N.bank), N.accs.filter(a => a.cur === 'BDT' && (a.type === 'bank' || a.type === 'mfs')).map(a => esc(a.name) + ' ' + m(a.bal)).join(' · ')) +
       (N.others ? row('8(k)(iii)', 'Other funds (wallets, foreign-currency balances)', m(N.others), N.accs.filter(a => a.cur !== 'BDT' || (a.type !== 'bank' && a.type !== 'mfs' && a.type !== 'cash')).map(a => esc(a.name) + ' ' + m(a.bdt)).join(' · ') + (N.foreignBdt ? ' — foreign balances at the rate set in Settings; a balance held abroad belongs in line 9' : '')) : '') +
-      row('8(f)(ii)', 'Savings certificates / deposit pension scheme (DPS)', m(N.dep)) + row('8(f)(iv)', 'Fixed deposit / term deposit (FDR)', m(N.fdr)) + row('8(f)(iii)', 'Loans given, and money others owe you', m(N.rec)) +
+      row('8(f)(ii)', 'Savings certificates / deposit pension scheme (DPS)', m(N.dep)) + row('8(f)(iv)', 'Fixed deposit / term deposit (FDR)', m(N.fdr)) + (N.ins ? row('8(f)', 'Life insurance — premiums paid into savings policies', m(N.ins)) : '') + (N.sec ? row('8(b)–(f)', 'Shares, mutual funds, bonds and savings certificates, at cost', m(N.sec)) : '') + row('8(f)(iii)', 'Loans given, and money others owe you', m(N.rec)) +
       (N.inv.length ? row('8(a)–(f)', 'Investments, at cost — put each where it belongs (business capital, land or flat, shares …)', m(N.invTot), N.inv.map(i => esc(i.name) + ' ' + m(i.amount)).join(' · ')) : '') +
       row('8(d)–(j)', 'Land, flat, motor vehicle, gold, furniture and electronics', FILL, 'Not kept in the app — write them at cost') + row(10, 'Total assets known to the app', m(N.assets), '', 't') +
       row('6(a)', 'Liabilities — institutional (credit card dues)', m(N.cardDue)) + row('6(b)', 'Liabilities — non-institutional (loans taken, money you owe others)', m(N.pay)) + row(5, 'Net wealth known to the app (assets − liabilities)', '<span class="big">' + m(N.net) + '</span>', '', 't'), ['Line', 'Item', 'Amount']) +

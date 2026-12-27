@@ -1,7 +1,8 @@
 // Daily Hishab — everything that changes the book. Each action checks its input, writes, and returns
 // {ok:true, …} or {error:'message for the user'}. Nothing here touches the screen or the network.
 import { S, get, list, put, patch, remove, batch, getD, setting, setSetting } from './store.js';
-import { BASIC_TYPES, IN_TYPES, SIGNED_TYPES, NO_CASH, INV_TYPES, OWNER, LINKED_TYPES, GIFT_KINDS, giftKind, isHeld, isRelease, isLive, accCur, rateOf, typeLabel, refCount, findByName, currencies, owed, duesByProject } from './ledger.js';
+import { BASIC_TYPES, IN_TYPES, SIGNED_TYPES, NO_CASH, INV_TYPES, OWNER, LINKED_TYPES, GIFT_KINDS, giftKind, isHeld, isRelease, isLive, accCur, rateOf, typeLabel, refCount, findByName, currencies, owed, duesByProject,
+  SAVINGS, SAVING_OPEN, SAVING_NAME, savingOf, insLife, periodOf, dueDate, PERIOD_UNITS, SEC_KINDS, secUnits } from './ledger.js';
 import * as cards from './cards.js';
 import { num, r2, str, lc, uid, today, isDate, MAIN } from './util.js';
 
@@ -24,9 +25,11 @@ function postTxn(t) {
   return put('tx', row);
 }
 // The category a fee goes to (by id or name). Created the first time it is needed.
+export const defaultFeeCatId = () => { const c = get('cat', 'CBe-bankfee') || findByName(S.B, 'cat', FEE_CAT, x => x.type === 'expense' && !x.parent); return c ? c.id : ''; };
 function feeCatId(v) {
   if (v && get('cat', v)) return v;
-  const name = str(v) || FEE_CAT, c = findByName(S.B, 'cat', name, x => x.type === 'expense' && !x.parent);
+  // (with no name asked for: the basic category for bank charges — whatever its name is in this book, English or Bangla)
+  const name = str(v) || FEE_CAT, c = (!str(v) && get('cat', 'CBe-bankfee')) || findByName(S.B, 'cat', name, x => x.type === 'expense' && !x.parent);
   return c ? c.id : put('cat', { id: uid('C'), name, type: 'expense', parent: '', budget: 0, color: '#6B7280' }).id;
 }
 // A service fee is its own expense, linked to its entry. Its id is fixed by the entry, so it can never be doubled.
@@ -145,54 +148,239 @@ export function addTransfer(d) {
   return batch(() => ok({ id: commit(b, { row: { id: uid('TRF') } }).row.id }));
 }
 
-// ------------------------------------------------------------------ deposits, FDR, loans
+// ------------------------------------------------------------------ deposits, FDR, DPS, insurance, loans
 const validAcc = a => !a || !!get('acc', a);
 const creator = (coll, id) => list('tx').find(t => t.link === id && OWNER[t.type] === coll && isLive(t));
+// how often a scheme is paid, as the form sends it: every (a whole number) + unit ('d' | 'w' | 'm' | 'y'). Paid once = every 0 (insurance only).
+const period = (d, once) => { const u = PERIOD_UNITS[str(d.unit)] ? str(d.unit) : 'm', e = d.every === undefined || d.every === '' ? 1 : Math.round(num(d.every));
+  return e < (once ? 0 : 1) || e > 999 ? null : { every: e, unit: u }; };
+// how many instalments (premiums) an entry pays for: 1 unless typed; 0 = money on top that pays for none
+const covers = d => (d.ninst === undefined || d.ninst === '' || d.ninst === null ? 1 : Math.max(0, Math.round(num(d.ninst))));
+// kind: 'dep' (a deposit) · 'fdr' · 'dps' (a scheme: an instalment every so often)
 function buildSaving(kind, d, self) {
-  d = d || {}; const fdr = kind === 'fdr', name = str(d.name), p = Math.abs(num(d.principal));
+  d = d || {}; const what = SAVING_NAME[kind], name = str(d.name), p = Math.abs(num(d.principal));
+  if (!what) return err('Unknown kind of deposit');
   if (!name) return err('Enter a name');
-  if (p <= 0) return err('Enter the principal amount');
+  if (p <= 0) return err(kind === 'dps' ? 'Enter the first deposit' : 'Enter the principal amount');
   if (!validAcc(d.acc)) return err('Account not found');
   if (dormant(str(d.acc), self)) return err(dormant(str(d.acc), self));
   if (d.acc && accCur(S.B, d.acc) !== 'BDT') return err('Choose a ' + MAIN.sym.trim() + ' account');
   const opened = isDate(d.opened) ? d.opened : isDate(d.date) ? d.date : today(), f = feeOf(d, str(d.acc));
-  return { rec: [fdr ? 'fdr' : 'dep', { name, bank: str(d.bank), principal: p, rate: num(d.rate), opened, maturity: isDate(d.maturity) ? d.maturity : '' }, fdr ? 'FDR' : 'DEP'],
-    t: Object.assign({ date: opened, desc: str(d.desc) || (fdr ? 'New FDR: ' : 'New Deposit: ') + name, type: fdr ? 'new_fdr' : 'new_deposit', acc: str(d.acc), amt: -p, fee: f.fee, feeCat: f.feeCat }, text3(d)), feeFx: f.feeFx };
+  const rec = { name, bank: str(d.bank), principal: p, rate: num(d.rate), opened, maturity: isDate(d.maturity) ? d.maturity : '' };
+  const t = Object.assign({ date: opened, desc: str(d.desc) || 'New ' + what + ': ' + name, type: SAVING_OPEN[kind], acc: str(d.acc), amt: -p, fee: f.fee, feeCat: f.feeCat }, text3(d));
+  if (kind === 'dps') {                          // the scheme: so much, every so often, so many times
+    const per = period(d, false); if (!per) return err('“Deposit every” must be 1 or more');
+    const inst = Math.abs(num(d.inst)) || p, count = Math.max(0, Math.round(num(d.count)));
+    if (count > 6000) return err('Too many instalments');
+    Object.assign(rec, per, { inst: r2(inst), count });
+    if (!rec.maturity && count) rec.maturity = dueDate(opened, per, count);      // no date typed: one period after its last instalment
+    const n = covers(d); if (n !== 1) t.n = n;
+  }
+  return { rec: [kind, rec, { dep: 'DEP', fdr: 'FDR', dps: 'DPS' }[kind]], t, feeFx: f.feeFx };
 }
 export function addSaving(kind, d) {
   const b = buildSaving(kind, d); if (b.error) return b;
   return batch(() => ok({ id: commit(b).link }));
 }
+// A DEPOSIT ADDED to a deposit, an FDR or a DPS that is open (for a DPS: an instalment). Any amount — a bank that takes more than
+// the instalment of the scheme is given more. d.ninst: how many instalments of a DPS it pays for (1 unless typed).
+function buildDeposit(id, d, self) {
+  d = d || {}; id = str(id); const coll = savingOf(S.B, id), D = getD(); if (!coll) return err('Choose the deposit, DPS or FDR');
+  const mine = !!self && self.type === 'deposit_add' && self.link === id;
+  if (D[coll][id].status !== 'Active' && !mine) return err('It is not active');
+  const amt = Math.abs(num(d.amount)); if (amt <= 0) return err('Enter amount');
+  if (!d.acc || !get('acc', d.acc)) return err('Select the account the money comes from');
+  if (dormant(d.acc, self)) return err(dormant(d.acc, self));
+  if (accCur(S.B, d.acc) !== 'BDT') return err('Choose a ' + MAIN.sym.trim() + ' account');
+  const rec = get(coll, id), f = feeOf(d, str(d.acc)), n = covers(d);
+  const t = Object.assign({ date: isDate(d.date) ? d.date : today(), desc: str(d.desc) || (coll === 'dps' ? 'DPS Instalment: ' : coll === 'fdr' ? 'FDR Deposit: ' : 'Deposit: ') + rec.name, type: 'deposit_add', acc: d.acc, amt: -amt, link: id, fee: f.fee, feeCat: f.feeCat }, text3(d));
+  if (coll === 'dps' && n !== 1) t.n = n;
+  return { t, feeFx: f.feeFx };
+}
+export function addDeposit(id, d) {
+  const b = buildDeposit(id, d); if (b.error) return b;
+  return batch(() => ok({ id: commit(b).row.id }));
+}
 // self = the entry being edited (its own effect is left out of the checks)
 function buildWithdraw(id, d, self) {
-  d = d || {}; const coll = get('dep', id) ? 'dep' : get('fdr', id) ? 'fdr' : '', D = getD();
+  d = d || {}; const coll = savingOf(S.B, id), D = getD();
   if (!coll) return err('Deposit not found');
   const mine = !!self && self.type === 'deposit_withdrawal' && self.link === id;
   if (D[coll][id].status !== 'Active' && !mine) return err('It is not active');
   if (!d.acc || !get('acc', d.acc)) return err('Select the account that receives the money');
   if (dormant(d.acc, self)) return err(dormant(d.acc, self));
-  const cr = creator(coll, id), principal = mine ? (cr ? Math.abs(num(cr.amt)) : num(self.principal)) : D[coll][id].principal, amt = Math.abs(num(d.amount)) || principal, name = get(coll, id).name, f = feeOf(d, str(d.acc));
-  return { t: Object.assign({ date: isDate(d.date) ? d.date : today(), desc: str(d.desc) || (coll === 'fdr' ? 'FDR Encashed: ' : 'Deposit Withdrawal: ') + name, type: 'deposit_withdrawal', acc: d.acc, amt, principal, link: id, fee: f.fee, feeCat: f.feeCat }, text3(d)), feeFx: f.feeFx };
+  // the principal = everything that was put in: the opening and the deposits added
+  const principal = D[coll][id].paid || (mine ? num(self.principal) : 0), amt = Math.abs(num(d.amount)) || principal, name = get(coll, id).name, f = feeOf(d, str(d.acc));
+  return { t: Object.assign({ date: isDate(d.date) ? d.date : today(), desc: str(d.desc) || (coll === 'fdr' ? 'FDR Encashed: ' : coll === 'dps' ? 'DPS Encashed: ' : 'Deposit Withdrawal: ') + name, type: 'deposit_withdrawal', acc: d.acc, amt, principal, link: id, fee: f.fee, feeCat: f.feeCat }, text3(d)), feeFx: f.feeFx };
 }
 export function withdrawSaving(id, d) {
   const b = buildWithdraw(id, d); if (b.error) return b;
   return batch(() => { commit(b); return ok(); });
 }
-// INTEREST RECEIVED — of an FDR, of a deposit (DPS, savings), or of a bank account itself (no record: id ''). d.hold: "Transfer to
+// A withdrawal keeps the principal it gave back (its profit or loss is worked out from it). When what was put in changes after
+// it — the opening entry is edited, a deposit added before it is edited or reversed — the withdrawal follows.
+function syncWithdrawal(id) {
+  const coll = savingOf(S.B, id); if (!coll) return; const paid = getD()[coll][id].paid;
+  list('tx').forEach(t => { if (t.link === id && t.type === 'deposit_withdrawal' && isLive(t) && num(t.principal) !== paid) patch('tx', t.id, { principal: paid }); });
+}
+// INTEREST RECEIVED — of an FDR, of a deposit (savings), of a DPS, or of a bank account itself (no record: id ''). d.hold: "Transfer to
 // Payable" — the money comes in, but as a payable (interest to give away), not as income (ledger.js: isHeld).
 function buildInterest(id, d, self) {
-  d = d || {}; id = str(id); const coll = !id ? '' : get('fdr', id) ? 'fdr' : get('dep', id) ? 'dep' : null; if (coll === null) return err('Deposit / FDR not found');
+  d = d || {}; id = str(id); const coll = !id ? '' : savingOf(S.B, id) || null; if (coll === null) return err('Deposit / FDR not found');
   const amt = Math.abs(num(d.amount)); if (amt <= 0) return err('Enter amount');
   if (!d.acc || !get('acc', d.acc)) return err('Select the account');
   if (dormant(d.acc, self)) return err(dormant(d.acc, self));
   const f = feeOf(d, str(d.acc));
-  const t = Object.assign({ date: isDate(d.date) ? d.date : today(), desc: str(d.desc) || (coll ? (coll === 'fdr' ? 'FDR Interest: ' : 'Deposit Interest: ') + get(coll, id).name : 'Interest received'), type: 'fdr_interest', acc: d.acc, amt, fee: f.fee, feeCat: f.feeCat }, text3(d));
+  const t = Object.assign({ date: isDate(d.date) ? d.date : today(), desc: str(d.desc) || (coll ? SAVING_NAME[coll] + ' Interest: ' + get(coll, id).name : 'Interest received'), type: 'fdr_interest', acc: d.acc, amt, fee: f.fee, feeCat: f.feeCat }, text3(d));
   if (id) t.link = id; if (d.hold) t.hold = 1;
   return { t, feeFx: f.feeFx };
 }
 export function fdrInterest(id, d) {
   const b = buildInterest(id, d); if (b.error) return b;
   return batch(() => { commit(b); return ok(); });
+}
+// ---- INSURANCE (ledger.js: insLife). A policy is made in its own form (addPolicy); a premium and a claim are entries tied to it.
+export const INS_CAT = 'Insurance', INS_CLAIM_CAT = 'Insurance Claim';
+// the category the premium (an expense) or the claim (an income) of a protection policy goes to; created the first time it is needed
+function insCatId(v, type) {
+  const c0 = v && get('cat', v); if (c0 && c0.type === type && !c0.parent) return v;
+  const name = type === 'income' ? INS_CLAIM_CAT : INS_CAT, c = (type === 'expense' && get('cat', 'CBe-insurance')) || findByName(S.B, 'cat', name, x => x.type === type && !x.parent);
+  return c ? c.id : put('cat', { id: uid('C'), name, type, parent: '', budget: 0, color: '#0E7490' }).id;
+}
+const policyOf = id => get('ins', str(id));
+// self = the entry being edited: it may stay on a policy that has ended since
+function insCheck(id, d, self, what) {
+  const p = policyOf(id); if (!p) return err('Choose the insurance policy');
+  if (getD().ins[p.id].status !== 'Active' && !(self && self.link === p.id)) return err('“' + p.name + '” has ended — ' + what + ' cannot be added. Make the policy active again first.');
+  if (Math.abs(num(d.amount)) <= 0) return err('Enter amount');
+  if (!d.acc || !get('acc', d.acc)) return err('Select the account');
+  if (dormant(d.acc, self)) return err(dormant(d.acc, self));
+  return { p };
+}
+// A PREMIUM. Of a savings policy: money put away (type ins_premium). Of a protection policy: an ordinary Expense tied to the policy.
+function buildPremium(id, d, self) {
+  d = d || {}; const c = insCheck(id, d, self, 'a premium'); if (c.error) return c; const p = c.p, n = covers(d), desc = str(d.desc) || 'Insurance Premium: ' + p.name;
+  if (!insLife(p)) {
+    const b = buildBasic(Object.assign({}, d, { type: 'expense', cat: insCatId(d.cat, 'expense'), sub: d.cat ? d.sub : '', desc, person: '', inv: '', paid: '' }), self); if (b.error) return b;
+    b.t.link = p.id; if (n !== 1) b.t.n = n; return b;
+  }
+  if (accCur(S.B, d.acc) !== 'BDT') return err('Choose a ' + MAIN.sym.trim() + ' account');
+  const f = feeOf(d, str(d.acc)), t = Object.assign({ date: isDate(d.date) ? d.date : today(), desc, type: 'ins_premium', acc: d.acc, amt: -Math.abs(num(d.amount)), link: p.id, fee: f.fee, feeCat: f.feeCat }, text3(d));
+  if (n !== 1) t.n = n;
+  return { t, feeFx: f.feeFx };
+}
+// A CLAIM, or the money of a policy that matured. Of a savings policy: type ins_claim — it first gives the premiums back, what is
+// beyond them is income; d.fin: it ends the policy. Of a protection policy: an ordinary Income tied to the policy.
+function buildClaim(id, d, self) {
+  d = d || {}; const c = insCheck(id, d, self, 'a claim'); if (c.error) return c; const p = c.p, desc = str(d.desc) || (d.fin ? 'Insurance Matured: ' : 'Insurance Claim: ') + p.name;
+  if (!insLife(p)) {
+    const b = buildBasic(Object.assign({}, d, { type: 'income', cat: insCatId(d.cat, 'income'), sub: d.cat ? d.sub : '', desc, person: '', inv: '', paid: '' }), self); if (b.error) return b;
+    b.t.link = p.id; return b;
+  }
+  if (accCur(S.B, d.acc) !== 'BDT') return err('Choose a ' + MAIN.sym.trim() + ' account');
+  const f = feeOf(d, str(d.acc)), t = Object.assign({ date: isDate(d.date) ? d.date : today(), desc, type: 'ins_claim', acc: d.acc, amt: Math.abs(num(d.amount)), link: p.id, fee: f.fee, feeCat: f.feeCat }, text3(d));
+  if (d.fin) t.fin = 1;
+  return { t, feeFx: f.feeFx };
+}
+export function payPremium(id, d) { const b = buildPremium(id, d); if (b.error) return b; return batch(() => ok({ id: commit(b).row.id })); }
+export function insClaim(id, d) { const b = buildClaim(id, d); if (b.error) return b; return batch(() => ok({ id: commit(b).row.id })); }
+// what the policy form sends, checked: name, company, no (policy number), kind ('life' = savings | 'general' = protection),
+// sum (sum assured), prem (the premium), every + unit (how often; every 0 = once), count (number of premiums; 0 = open), opened, maturity
+function policyFields(d) {
+  const name = str(d.name); if (!name) return err('Enter the name of the policy');
+  const per = period(d, true); if (!per) return err('“Premium every” is not valid');
+  const sum = Math.abs(num(d.sum)), prem = Math.abs(num(d.prem)), count = Math.max(0, Math.round(num(d.count))); if (count > 6000) return err('Too many premiums');
+  const opened = isDate(d.opened) ? d.opened : today();
+  return { f: Object.assign({ name, company: str(d.company), no: str(d.no), kind: d.kind === 'general' ? 'general' : 'life', sum: r2(sum), prem: r2(prem), count, opened, maturity: isDate(d.maturity) ? d.maturity : '' }, per) };
+}
+// d.paid (a savings policy only): premiums already paid before the book was started — no cash moves; d.paidN: how many premiums that was
+export function addPolicy(d) {
+  d = d || {}; const c = policyFields(d); if (c.error) return c;
+  if (taken('ins', c.f.name)) return err('"' + c.f.name + '" already exists');
+  const paid = Math.abs(num(d.paid)); if (paid > 0 && c.f.kind === 'general') return err('Premiums paid earlier are recorded for a savings policy only — for a protection policy they were expenses of that time');
+  return batch(() => {
+    const p = put('ins', Object.assign({ id: uid('INS'), st: 'Active' }, c.f));
+    if (paid > 0) { const n = Math.max(0, Math.round(num(d.paidN))) || (c.f.prem > 0 && c.f.every ? Math.max(1, Math.round(paid / c.f.prem)) : 1);
+      postTxn(Object.assign({ date: c.f.opened, desc: 'Premiums already paid — ' + c.f.name, type: 'ins_premium', link: p.id, amt: -paid, note: 'Paid before this book (no cash movement)' }, n !== 1 ? { n } : null)); }
+    return ok({ id: p.id });
+  });
+}
+export function updatePolicy(id, d) {
+  d = d || {}; const p = get('ins', id); if (!p) return err('Policy not found'); const c = policyFields(Object.assign({}, p, d)); if (c.error) return c;
+  if (taken('ins', c.f.name, id)) return err('"' + c.f.name + '" already exists');
+  if (c.f.kind !== (p.kind === 'general' ? 'general' : 'life') && refCount(S.B, getD(), 'ins', id) > 0) return err('This policy has entries, so its kind cannot be changed: a premium of a savings policy is money put away, one of a protection policy is an expense. Reverse the entries first.');
+  const st = d.st === 'Closed' ? 'Closed' : 'Active', u = Object.assign({}, c.f, { st });
+  // closing a savings policy by hand: the premiums still in it are lost — an expense on the day it is closed (ledger: D.insLoss)
+  let loss = 0; if (st !== (p.st === 'Closed' ? 'Closed' : 'Active')) { if (st === 'Closed') { u.closed = today(); loss = insLife(p) ? r2(getD().ins[id].value) : 0; } else u.closed = ''; }
+  patch('ins', id, u); return ok(loss > 0.004 ? { loss } : null);
+}
+// ---- SHARES & BONDS (ledger.js: SEC_KINDS). A security is made in its own form (addSecurity); Buy, Sell / Redeem and Dividend / Coupon are entries tied to it.
+const r4 = x => Math.round(num(x) * 10000) / 10000;
+// what the form sends, checked: name, kind, code (trading code / certificate number), broker (where it is held), rebate (it counts for the tax rebate);
+// held in units: price (market price of one unit now) · a bond: rate, every + unit (how often it pays; every 0 = at maturity), count (coupons), opened, maturity
+function secFields(d) {
+  const name = str(d.name); if (!name) return err('Enter the name of the share or bond');
+  const kind = SEC_KINDS.some(k => k[0] === d.kind) ? d.kind : 'share', f = { name, kind, code: str(d.code), broker: str(d.broker), rebate: d.rebate === undefined || d.rebate === '' ? kind !== 'bond' : !!d.rebate };
+  if (secUnits(f)) { f.price = r4(Math.max(0, num(d.price))); if (f.price > 1e9) return err('Enter a valid price'); }
+  else { const per = period(d, true); if (!per) return err('“Interest paid every” is not valid'); const count = Math.max(0, Math.round(num(d.count))); if (count > 6000) return err('Too many coupons');
+    Object.assign(f, per, { rate: num(d.rate), count, opened: isDate(d.opened) ? d.opened : today(), maturity: isDate(d.maturity) ? d.maturity : '' }); }
+  return { f };
+}
+// d.cost (+ d.units): what is already held, from before the book was started — no cash moves
+export function addSecurity(d) {
+  d = d || {}; const c = secFields(d); if (c.error) return c;
+  if (taken('sec', c.f.name)) return err('"' + c.f.name + '" already exists');
+  const cost = Math.abs(num(d.cost)), units = secUnits(c.f) ? Math.max(0, r4(d.units)) : 0;
+  return batch(() => {
+    const p = put('sec', Object.assign({ id: uid('SEC'), st: 'Active' }, c.f, secUnits(c.f) && c.f.price > 0 ? { pdate: today() } : null));
+    if (cost > 0) postTxn(Object.assign({ date: isDate(d.opened) ? d.opened : today(), desc: 'Already held — ' + c.f.name, type: 'sec_buy', link: p.id, amt: -cost, note: 'Held before this book (no cash movement)' }, units > 0 ? { q: units } : null));
+    return ok({ id: p.id });
+  });
+}
+export function updateSecurity(id, d) {
+  d = d || {}; const p = get('sec', id); if (!p) return err('Not found'); const c = secFields(Object.assign({}, p, d)); if (c.error) return c;
+  if (taken('sec', c.f.name, id)) return err('"' + c.f.name + '" already exists');
+  if (secUnits(c.f) !== secUnits(p) && refCount(S.B, getD(), 'sec', id) > 0) return err('It has entries, so it cannot change between a share / fund (held in units) and a bond. Reverse the entries first.');
+  const st = (d.st === undefined ? p.st : d.st) === 'Closed' ? 'Closed' : 'Active', o = getD().sec[id];
+  if (st === 'Closed' && p.st !== 'Closed' && o.cost > 0.004) return err('“' + p.name + '” still holds ' + o.cost + ' at cost. Record its sale first (Sell / Redeem, ticked “All of it” — type 0 if nothing came back), then close it.');
+  const u = Object.assign({}, c.f, { st }); if (secUnits(c.f) && c.f.price !== num(p.price)) u.pdate = c.f.price > 0 ? today() : '';
+  patch('sec', id, u); return ok();
+}
+const secCheck = (id, d, self, zero) => {
+  const p = get('sec', str(id)); if (!p) return err('Choose the share or bond');
+  const a = Math.abs(num(d.amount)); if (!(a > 0) && !zero) return err('Enter amount');
+  if (a > 0 || d.acc) { if (!d.acc || !get('acc', d.acc)) return err('Select the account'); if (dormant(d.acc, self)) return err(dormant(d.acc, self)); if (accCur(S.B, d.acc) !== 'BDT') return err('Choose a ' + MAIN.sym.trim() + ' account'); }
+  return { p, a };
+};
+// BUY — d.q: the units (shares). An IPO application is a Buy with the units left empty until they are allotted.
+function buildSecBuy(id, d, self) {
+  d = d || {}; const c = secCheck(id, d, self); if (c.error) return c; const p = c.p, mine = !!self && self.link === p.id;
+  if (p.st === 'Closed' && !mine) return err('“' + p.name + '” is closed. Make it active again first.');
+  const q = secUnits(p) ? Math.max(0, r4(d.q)) : 0, f = feeOf(d, str(d.acc));
+  const t = Object.assign({ date: isDate(d.date) ? d.date : today(), desc: str(d.desc) || 'Bought: ' + p.name, type: 'sec_buy', acc: d.acc, amt: -c.a, link: p.id, fee: f.fee, feeCat: f.feeCat }, text3(d));
+  if (q > 0) t.q = q;
+  return { t, feeFx: f.feeFx };
+}
+// SELL / REDEEM — d.q: the units sold · d.all: everything that is left (amount 0 = nothing came back: it is written off) ·
+// d.rf: no sale — money that came back, the refund of an IPO (it only lowers the cost).
+function buildSecSell(id, d, self) {
+  d = d || {}; const all = !!d.all && !d.rf, c = secCheck(id, d, self, all); if (c.error) return c; const p = c.p, o = getD().sec[p.id];
+  const mine = !!self && self.type === 'sec_sell' && self.link === p.id, held = r4(o.units + (mine && !self.rf ? num(self.q) : 0)), q = secUnits(p) && !d.rf && !all ? Math.max(0, r4(d.q)) : 0;
+  if (!mine && o.cost < 0.005 && o.units < 1e-9) return err('Nothing of “' + p.name + '” is held — record the Buy first');
+  // what is sold must have been bought by then: a sale dated before the first Buy would find nothing to take the cost from
+  { const first = list('tx').filter(x => x.link === p.id && x.type === 'sec_buy' && isLive(x)).reduce((m, x) => (!m || x.date < m ? x.date : m), ''), day = isDate(d.date) ? d.date : today(); if (first && day < first) return err('“' + p.name + '” was bought on ' + first + ' — this cannot be dated before that'); }
+  if (secUnits(p) && !d.rf && !all && held > 1e-9) { if (!(q > 0)) return err('Enter the units sold (or tick “All of it”)'); if (q > held + 1e-9) return err('Only ' + held + ' units of “' + p.name + '” are held'); }
+  const f = feeOf(d, str(d.acc));
+  const t = Object.assign({ date: isDate(d.date) ? d.date : today(), desc: str(d.desc) || (d.rf ? 'Refund: ' : secUnits(p) ? 'Sold: ' : 'Redeemed: ') + p.name, type: 'sec_sell', acc: c.a > 0 ? d.acc : '', amt: c.a, link: p.id, fee: c.a > 0 ? f.fee : 0, feeCat: c.a > 0 ? f.feeCat : '' }, text3(d));
+  if (q > 0) t.q = q; if (all) t.all = 1; if (d.rf) t.rf = 1;
+  return { t, feeFx: c.a > 0 ? f.feeFx : null };
+}
+// DIVIDEND / COUPON — income. d.ninst: how many coupons of a bond it pays for (1 unless typed).
+function buildSecIncome(id, d, self) {
+  d = d || {}; const c = secCheck(id, d, self); if (c.error) return c; const p = c.p, f = feeOf(d, str(d.acc)), n = covers(d);
+  const t = Object.assign({ date: isDate(d.date) ? d.date : today(), desc: str(d.desc) || (secUnits(p) ? 'Dividend: ' : 'Coupon: ') + p.name, type: 'sec_income', acc: d.acc, amt: c.a, link: p.id, fee: f.fee, feeCat: f.feeCat }, text3(d));
+  if (!secUnits(p) && n !== 1) t.n = n;
+  return { t, feeFx: f.feeFx };
 }
 function buildLoan(d, self) {
   d = d || {}; const name = str(d.name), amt = Math.abs(num(d.amount)), person = str(d.person), type = d.type === 'received' ? 'received' : 'given';
@@ -230,11 +418,19 @@ export function repayLoan(id, d) {
 
 // ------------------------------------------------------------------ one door for the Add Entry form: any type, new or edited
 // d is what the form holds: type, date, amount, cur, rate, acc, from, to, cat, sub, person, prj, inv, link, paid,
-// name, bank, srate (interest % a year), maturity, due, fee, feeCat, desc, ref, note (+ reason when editing).
+// name, bank, srate (interest % a year), maturity, due, fee, feeCat, desc, ref, note (+ reason when editing);
+// a DPS: inst, every, unit, count · an instalment / a premium / a coupon: ninst (how many it pays for) · an insurance claim: fin (it ends the policy)
+// · shares / bonds: q (units), all (a sale of everything left), rf (a refund, not a sale).
 function build(d, self) {
   const type = str(d.type);
   if (type === 'transfer') return buildTransfer(d, self);
-  if (type === 'new_deposit' || type === 'new_fdr') return buildSaving(type === 'new_fdr' ? 'fdr' : 'dep', Object.assign({}, d, { principal: d.amount, rate: d.srate, opened: d.date }), self);
+  if (type === 'new_deposit' || type === 'new_fdr' || type === 'new_dps') return buildSaving(OWNER[type], Object.assign({}, d, { principal: d.amount, rate: d.srate, opened: d.date }), self);
+  if (type === 'deposit_add') return buildDeposit(str(d.link), d, self);
+  if (type === 'ins_premium') return buildPremium(str(d.link), d, self);
+  if (type === 'ins_claim') return buildClaim(str(d.link), d, self);
+  if (type === 'sec_buy') return buildSecBuy(str(d.link), d, self);
+  if (type === 'sec_sell') return buildSecSell(str(d.link), d, self);
+  if (type === 'sec_income') return buildSecIncome(str(d.link), d, self);
   if (type === 'deposit_withdrawal') return buildWithdraw(str(d.link), d, self);
   if (type === 'fdr_interest') return buildInterest(str(d.link), d, self);
   if (type === 'loan_given' || type === 'loan_received') return buildLoan(Object.assign({}, d, { type: type === 'loan_given' ? 'given' : 'received', rate: d.srate }), self);
@@ -289,13 +485,17 @@ export function setOff(personId, d) {
 }
 // the Description an entry gets when none is typed (the form leaves the box empty for these, so a new name is followed)
 export function autoDesc(t) {
-  const n = { loan_given: 'Loan Given: ', loan_received: 'Loan Received: ', new_deposit: 'New Deposit: ', new_fdr: 'New FDR: ', loan_repay_received: 'Loan Repayment: ', loan_repay_paid: 'Loan Repayment: ', fdr_interest: t.link && get('dep', t.link) ? 'Deposit Interest: ' : 'FDR Interest: ' }[t.type];
-  const rec = t.link ? get('loan', t.link) || get('dep', t.link) || get('fdr', t.link) : null;
+  const sv = savingOf(S.B, t.link), pol = t.link ? get('ins', t.link) : null, sec = t.link ? get('sec', t.link) : null;
+  if (sec && t.type.indexOf('sec_') === 0) return (t.type === 'sec_buy' ? 'Bought: ' : t.type === 'sec_income' ? (secUnits(sec) ? 'Dividend: ' : 'Coupon: ') : t.rf ? 'Refund: ' : secUnits(sec) ? 'Sold: ' : 'Redeemed: ') + sec.name;
+  const n = { loan_given: 'Loan Given: ', loan_received: 'Loan Received: ', new_deposit: 'New Deposit: ', new_fdr: 'New FDR: ', new_dps: 'New DPS: ', loan_repay_received: 'Loan Repayment: ', loan_repay_paid: 'Loan Repayment: ', fdr_interest: (SAVING_NAME[sv] || 'FDR') + ' Interest: ',
+    deposit_add: sv === 'dps' ? 'DPS Instalment: ' : sv === 'fdr' ? 'FDR Deposit: ' : 'Deposit: ', ins_premium: 'Insurance Premium: ', ins_claim: t.fin ? 'Insurance Matured: ' : 'Insurance Claim: ' }[t.type];
+  const rec = t.link ? get('loan', t.link) || (sv ? get(sv, t.link) : null) || pol : null;
   if (t.type === 'fdr_interest' && !rec) return 'Interest received';
-  if (t.type === 'deposit_withdrawal') return rec ? (get('fdr', t.link) ? 'FDR Encashed: ' : 'Deposit Withdrawal: ') + rec.name : '';
+  if (pol && (t.type === 'expense' || t.type === 'income')) return (t.type === 'expense' ? 'Insurance Premium: ' : 'Insurance Claim: ') + pol.name;      // of a protection policy
+  if (t.type === 'deposit_withdrawal') return rec ? (sv === 'fdr' ? 'FDR Encashed: ' : sv === 'dps' ? 'DPS Encashed: ' : 'Deposit Withdrawal: ') + rec.name : '';
   return n ? (rec ? n + rec.name : '') : t.type === 'transfer' ? 'Transfer' : t.type === 'gift' ? giftKind(t) : typeLabel(t.type);
 }
-const REC_NAME = { loan: 'loan', dep: 'deposit', fdr: 'FDR' };
+const REC_NAME = { loan: 'loan', dep: 'deposit', fdr: 'FDR', dps: 'DPS' };
 // Edit an entry — ANY type, and the type itself. The entry keeps its id, so its service fee, its place in the lists and its
 // edit history stay with it. What the old type left behind is looked after:
 //   · a loan / deposit / FDR entry keeps its record and the record is changed with it; when the type is changed to
@@ -332,7 +532,7 @@ export function editEntry(id, d) {
   // the record this entry opened (a loan, a deposit, an FDR), and the other entries that hang on it
   const own = OWNER[orig.type], ownId = own && orig.link && get(own, orig.link) ? orig.link : '', keepRec = !!ownId && !!b.rec && b.rec[0] === own;
   const others = ownId ? list('tx').filter(t => t.link === ownId && t.id !== id && t.kind !== 'fee' && isLive(t)) : [];
-  if (ownId && !keepRec && others.length) return err('This ' + REC_NAME[own] + ' has ' + others.length + ' other entr' + (others.length > 1 ? 'ies' : 'y') + ' (repayment, withdrawal or interest). Reverse ' + (others.length > 1 ? 'them' : 'it') + ' first, or keep the type.');
+  if (ownId && !keepRec && others.length) return err('This ' + REC_NAME[own] + ' has ' + others.length + ' other entr' + (others.length > 1 ? 'ies' : 'y') + ' (repayment, deposit, withdrawal or interest). Reverse ' + (others.length > 1 ? 'them' : 'it') + ' first, or keep the type.');
   if (keepRec && own === 'loan' && others.length) {
     if (b.t.type !== orig.type) return err('This loan has repayments — reverse them before changing Loan Given ↔ Loan Received');
     const paid = D.loan[ownId] ? D.loan[ownId].paid : 0; if (b.rec[1].amount < paid - 0.005) return err(paid + ' of this loan is already repaid — the amount cannot be less');
@@ -344,11 +544,13 @@ export function editEntry(id, d) {
     if (ownId && !keepRec) remove(own, ownId);
     const basic = !b.rec && !b.t.link;
     commit(b, { rec: keepRec ? ownId : '', recOld: keepRec ? get(own, ownId) : null,
-      row: Object.assign({ id, st: '', edited: 1, hist, by: orig.by, at: orig.at, batch: orig.batch, grp: orig.grp }, basic && !own && LINKED_TYPES.indexOf(orig.type) < 0 && orig.link ? { link: orig.link } : null) });
+      // (a basic entry keeps what it was tied to: the premium or the claim of a protection policy stays with its policy)
+      row: Object.assign({ id, st: '', edited: 1, hist, by: orig.by, at: orig.at, batch: orig.batch, grp: orig.grp }, basic && !own && LINKED_TYPES.indexOf(orig.type) < 0 && orig.link ? Object.assign({ link: orig.link }, orig.n !== undefined && get('ins', orig.link) ? { n: orig.n } : null) : null) });
     if (keepRec) others.forEach(t => {                // what the linked entries copied from the record follows it
       if (own === 'loan' && t.person !== b.rec[1].person) patch('tx', t.id, { person: b.rec[1].person });
-      if (own !== 'loan' && t.type === 'deposit_withdrawal' && num(t.principal) !== b.rec[1].principal) patch('tx', t.id, { principal: b.rec[1].principal });
     });
+    // a withdrawal follows what was put in: the opening entry, or a deposit added, was changed
+    [keepRec && own !== 'loan' ? ownId : '', orig.type === 'deposit_add' ? orig.link : '', b.t.type === 'deposit_add' ? b.t.link : ''].filter((x, i, a) => x && a.indexOf(x) === i).forEach(syncWithdrawal);
     emiSync();
     return ok({ id });
   });
@@ -364,6 +566,8 @@ export function reverseEntry(id) {
     if (n) return err('Reverse the ' + n + ' repayment(s) of this loan first');
   }
   if (t.type === 'new_deposit' && linked.some(x => x.type === 'deposit_withdrawal' || x.type === 'fdr_interest')) return err('Reverse the interest and withdrawal entries of this deposit first');
+  if (t.type === 'new_dps' && linked.some(x => x.type === 'deposit_withdrawal' || x.type === 'fdr_interest')) return err('Reverse the interest and withdrawal entries of this DPS first');
+  if (SAVING_OPEN[OWNER[t.type]] === t.type && linked.some(x => x.type === 'deposit_add')) return err('Reverse the deposits added to this ' + REC_NAME[OWNER[t.type]] + ' first');
   if (isHeld(t) && getD().intPay - Math.abs(num(t.amt)) < -0.005) return err('This interest was kept as payable and is already given away. Reverse that gift first.');
   if (t.type === 'new_fdr' && linked.some(x => x.type === 'fdr_interest' || x.type === 'deposit_withdrawal')) return err('Reverse the interest and withdrawal entries of this FDR first');
   return batch(() => {
@@ -372,6 +576,7 @@ export function reverseEntry(id) {
     list('tx').forEach(f => { if (f.link === id && f.kind === 'fee' && isLive(f)) patch('tx', f.id, stamp); });
     // a set-off is one thing: the other side would be left hanging, so all its pieces are reversed together
     let n = 1; if (t.so && t.grp) list('tx').forEach(x => { if (x.grp === t.grp && x.so && x.id !== id && isLive(x)) { patch('tx', x.id, stamp); n++; } });
+    if (t.type === 'deposit_add' && t.link) syncWithdrawal(t.link);      // a withdrawal made after it gave back less principal
     emiSync();
     return ok({ count: n });
   });
@@ -431,9 +636,10 @@ export function addInvestment(d) {
   });
 }
 const EDITABLE = { cat: ['name', 'budget', 'color'], acc: ['name', 'type', 'cur', 'icon', 'color', 'st', 'limit', 'sday', 'dday'], ppl: ['name', 'type', 'contact', 'color', 'st'],
-  inv: ['name', 'st'], prj: ['name', 'type', 'st', 'investment'], dep: ['name', 'bank', 'rate', 'maturity'], fdr: ['name', 'bank', 'rate', 'maturity'], loan: ['name', 'due', 'rate'] };
+  inv: ['name', 'st'], prj: ['name', 'type', 'st', 'investment'], dep: ['name', 'bank', 'rate', 'maturity'], fdr: ['name', 'bank', 'rate', 'maturity'], dps: ['name', 'bank', 'rate', 'maturity'], loan: ['name', 'due', 'rate'],
+  ins: [], sec: [] };      // (a policy is changed with updatePolicy, a share / bond with updateSecurity; they are here so that one with no entries can be deleted)
 export function updateMaster(coll, id, d) {
-  const fields = EDITABLE[coll], item = get(coll, id); if (!fields) return err('Not allowed'); if (!item) return err('Not found');
+  const fields = EDITABLE[coll], item = get(coll, id); if (!fields || coll === 'ins' || coll === 'sec') return err('Not allowed'); if (!item) return err('Not found');
   const u = {}; fields.forEach(k => { if (d[k] !== undefined) u[k] = typeof d[k] === 'string' ? d[k].trim() : d[k]; });
   if (u.name !== undefined) {
     if (!u.name) return err('Name cannot be empty');
@@ -713,19 +919,75 @@ export function emiDelete(id) {
 
 // ------------------------------------------------------------------ a new book
 const SEED_ACC = [['Cash', 'cash', 'BDT', '💵', '#059669'], ['bKash', 'mfs', 'BDT', '📱', '#E11D48'], ['Nagad', 'mfs', 'BDT', '📱', '#D97706'], ['Payoneer', 'wallet', 'USD', '🌐', '#D97706'], ['Wise', 'wallet', 'USD', '🌐', '#059669']];
-const SEED_CAT = { income: [['Salary', '#059669', ['Monthly', 'Bonus', 'Overtime']], ['Freelance', '#2563EB', ['Web Dev', 'Consulting', 'Writing']], ['Business Income', '#7C3AED', ['Sales', 'Commission', 'Service']],
-  ['Investment Profit', '#D97706', ['Dividend', 'Interest', 'Capital Gain']], ['Project Income', '#0891B2', []], ['Gift', '#EC4899', []], ['Donation', '#9333EA', []], ['Other Income', '#9CA3AF', []]],
-  expense: [['Food', '#E11D48', ['Breakfast', 'Lunch', 'Dinner', 'Snacks', 'কাঁচা বাজার']], ['Transport', '#D97706', []], ['Shopping', '#7C3AED', []], ['Utilities', '#2563EB', []], ['Business Expenses', '#059669', []],
-  ['Office Expenses', '#4F46E5', []], [FEE_CAT, '#6B7280', []], ['MFS Charges', '#6B7280', []], ['Education', '#0891B2', []], ['Medical', '#DC2626', ['Medicine', 'Doctor', 'Hospital']], ['Rent', '#7C3AED', []],
-  ['Household', '#6B7280', []], ['Project Expense', '#0891B2', ['Team Payment']], ['Gift', '#EC4899', []], ['Donation', '#9333EA', []], ['Other Expenses', '#9CA3AF', []]] };
-export function createBook(name, withDefaults = true) {
+// THE BASIC CATEGORIES (build 38) — the income and expense categories, with their sub-categories, that a household or a small
+// business needs. A new book has them from the start; a book made before gets the ones it lacks once, by itself (the first
+// time an Admin opens it after the update), and "Add basic categories" on the Categories page adds them again at any time.
+// One line each: [key, English name, Bangla name, colour, sub-categories [[key, English, Bangla], …]]. A category that is
+// already there — under either name — is never added twice, and its id comes from its key, so two devices adding them at
+// the same moment add the same records.
+export const BASIC_CATS = {
+  income: [
+    ['salary', 'Salary', 'বেতন', '#059669', [['monthly', 'Monthly', 'মাসিক বেতন'], ['bonus', 'Bonus', 'বোনাস'], ['overtime', 'Overtime', 'ওভারটাইম'], ['allowance', 'Allowance', 'ভাতা']]],
+    ['freelance', 'Freelance', 'ফ্রিল্যান্স', '#2563EB', [['webdev', 'Web Dev', 'ওয়েব ডেভেলপমেন্ট'], ['consulting', 'Consulting', 'পরামর্শ'], ['writing', 'Writing', 'লেখালেখি'], ['design', 'Design', 'ডিজাইন']]],
+    ['business', 'Business Income', 'ব্যবসার আয়', '#7C3AED', [['sales', 'Sales', 'বিক্রি'], ['commission', 'Commission', 'কমিশন'], ['service', 'Service', 'সেবা']]],
+    ['invprofit', 'Investment Profit', 'বিনিয়োগের মুনাফা', '#D97706', [['dividend', 'Dividend', 'লভ্যাংশ'], ['interest', 'Interest', 'সুদ / মুনাফা'], ['capgain', 'Capital Gain', 'মূলধনি লাভ']]],
+    ['rentinc', 'Rent Income', 'ভাড়া থেকে আয়', '#0D9488', [['house', 'House Rent', 'বাড়ি ভাড়া'], ['shop', 'Shop Rent', 'দোকান ভাড়া']]],
+    ['agri', 'Agriculture', 'কৃষি আয়', '#65A30D', [['crops', 'Crops', 'ফসল'], ['fish', 'Fish', 'মাছ'], ['livestock', 'Livestock', 'গবাদিপশু']]],
+    ['remit', 'Remittance', 'রেমিট্যান্স', '#0891B2', []],
+    ['project', 'Project Income', 'প্রকল্পের আয়', '#0891B2', []], ['gift', 'Gift', 'উপহার', '#EC4899', []], ['donation', 'Donation', 'অনুদান', '#9333EA', []], ['other', 'Other Income', 'অন্যান্য আয়', '#9CA3AF', []]],
+  expense: [
+    ['food', 'Food', 'খাবার', '#E11D48', [['breakfast', 'Breakfast', 'সকালের নাস্তা'], ['lunch', 'Lunch', 'দুপুরের খাবার'], ['dinner', 'Dinner', 'রাতের খাবার'], ['snacks', 'Snacks', 'নাস্তা'], ['bazar', 'কাঁচা বাজার', 'কাঁচা বাজার'], ['groceries', 'Groceries', 'মুদি বাজার'], ['fishmeat', 'Fish & Meat', 'মাছ-মাংস'], ['eatout', 'Eating Out', 'বাইরে খাওয়া']]],
+    ['transport', 'Transport', 'যাতায়াত', '#D97706', [['rickshaw', 'Rickshaw / CNG', 'রিকশা / সিএনজি'], ['bus', 'Bus / Train', 'বাস / ট্রেন'], ['fuel', 'Fuel', 'জ্বালানি'], ['ride', 'Ride Share', 'রাইড শেয়ার'], ['vehicle', 'Vehicle Maintenance', 'গাড়ি মেরামত']]],
+    ['shopping', 'Shopping', 'কেনাকাটা', '#7C3AED', [['clothing', 'Clothing', 'পোশাক'], ['electronics', 'Electronics', 'ইলেকট্রনিক্স'], ['cosmetics', 'Cosmetics', 'প্রসাধনী']]],
+    ['utilities', 'Utilities', 'ইউটিলিটি বিল', '#2563EB', [['electricity', 'Electricity', 'বিদ্যুৎ'], ['gas', 'Gas', 'গ্যাস'], ['water', 'Water', 'পানি'], ['internet', 'Internet', 'ইন্টারনেট'], ['mobile', 'Mobile Recharge', 'মোবাইল রিচার্জ'], ['cable', 'Cable TV', 'ডিশ / কেবল']]],
+    ['bizexp', 'Business Expenses', 'ব্যবসার খরচ', '#059669', [['purchase', 'Purchase', 'মাল কেনা'], ['staff', 'Staff Salary', 'কর্মচারীর বেতন'], ['shoprent', 'Shop Rent', 'দোকান ভাড়া'], ['marketing', 'Marketing', 'বিজ্ঞাপন']]],
+    ['office', 'Office Expenses', 'অফিস খরচ', '#4F46E5', [['stationery', 'Stationery', 'স্টেশনারি'], ['tea', 'Tea & Snacks', 'চা-নাস্তা']]],
+    ['bankfee', FEE_CAT, 'ব্যাংক ও ট্রান্সফার চার্জ', '#6B7280', []],
+    ['mfs', 'MFS Charges', 'মোবাইল ব্যাংকিং চার্জ', '#6B7280', [['cashout', 'Cash Out', 'ক্যাশ আউট'], ['sendmoney', 'Send Money', 'সেন্ড মানি']]],
+    ['education', 'Education', 'শিক্ষা', '#0891B2', [['tuition', 'Tuition Fee', 'টিউশন ফি'], ['books', 'Books', 'বই-খাতা'], ['coaching', 'Coaching', 'কোচিং'], ['exam', 'Exam Fee', 'পরীক্ষার ফি']]],
+    ['medical', 'Medical', 'চিকিৎসা', '#DC2626', [['medicine', 'Medicine', 'ঔষধ'], ['doctor', 'Doctor', 'ডাক্তার'], ['hospital', 'Hospital', 'হাসপাতাল'], ['tests', 'Tests', 'পরীক্ষা-নিরীক্ষা']]],
+    ['rent', 'Rent', 'বাসা ভাড়া', '#7C3AED', [['house', 'House Rent', 'বাসা ভাড়া'], ['servicecharge', 'Service Charge', 'সার্ভিস চার্জ']]],
+    ['household', 'Household', 'সংসার খরচ', '#6B7280', [['maid', 'Maid', 'গৃহকর্মী'], ['repairs', 'Repairs', 'মেরামত'], ['furniture', 'Furniture', 'আসবাবপত্র'], ['cleaning', 'Cleaning', 'পরিষ্কার-পরিচ্ছন্নতা']]],
+    ['personal', 'Personal Care', 'ব্যক্তিগত যত্ন', '#DB2777', [['salon', 'Salon', 'সেলুন / পার্লার'], ['toiletries', 'Toiletries', 'টয়লেট্রিজ']]],
+    ['fun', 'Entertainment', 'বিনোদন', '#F59E0B', [['outing', 'Outing', 'ঘোরাঘুরি'], ['subscription', 'Subscription', 'সাবস্ক্রিপশন']]],
+    ['family', 'Family', 'পরিবার', '#0D9488', [['parents', 'Parents', 'বাবা-মা'], ['children', 'Children', 'সন্তান'], ['pocket', 'Pocket Money', 'হাতখরচ']]],
+    ['festival', 'Festival', 'উৎসব', '#E11D48', [['eid', 'Eid', 'ঈদ'], ['puja', 'Puja', 'পূজা'], ['wedding', 'Wedding', 'বিয়ে']]],
+    ['travel', 'Travel', 'ভ্রমণ', '#0891B2', [['tickets', 'Tickets', 'টিকিট'], ['hotel', 'Hotel', 'হোটেল']]],
+    ['insurance', 'Insurance', 'বীমা', '#0E7490', []],
+    ['tax', 'Tax & Fees', 'কর ও ফি', '#B45309', [['incometax', 'Income Tax', 'আয়কর'], ['govtfee', 'Govt Fees', 'সরকারি ফি']]],
+    ['project', 'Project Expense', 'প্রকল্পের খরচ', '#0891B2', [['team', 'Team Payment', 'টিম পেমেন্ট']]],
+    ['gift', 'Gift', 'উপহার', '#EC4899', []], ['donation', 'Donation', 'দান', '#9333EA', []], ['other', 'Other Expenses', 'অন্যান্য খরচ', '#9CA3AF', []]] };
+export const BASIC_CATS_V = 1;                  // raised when the list grows: books then get the new ones once
+// Add the basic categories the book does not have. lang: 'bn' = with their Bangla names (else English).
+// auto = the once-only top-up of an older book: a basic category that was deleted from this book is left deleted.
+// → { ok, added: how many categories and sub-categories were added }
+export function addBasicCategories(lang, auto) {
+  const bn = lang === 'bn', nameOf = x => (bn ? x[2] : x[1]); let added = 0;
+  const same = (c, x) => lc(c.name) === lc(x[1]) || lc(c.name) === lc(x[2]);
+  return batch(() => {
+    Object.keys(BASIC_CATS).forEach(type => BASIC_CATS[type].forEach(c => {
+      const id = 'CB' + type.charAt(0) + '-' + c[0], gone = S.B.cat[id] && S.B.cat[id].d;
+      let top = list('cat').find(x => x.type === type && !x.parent && (x.id === id || same(x, c)));
+      if (!top) { if (auto && gone) return; top = put('cat', { id, name: nameOf(c), type, parent: '', budget: 0, color: c[3] }); added++; }
+      c[4].forEach(sb => { const sid = id + '-' + sb[0]; if (list('cat').some(x => x.parent === top.id && (x.id === sid || same(x, sb)))) return; if (auto && S.B.cat[sid] && S.B.cat[sid].d) return;
+        put('cat', { id: sid, name: nameOf(sb), type, parent: top.id, budget: 0, color: top.color || c[3] }); added++; });
+    }));
+    setSetting('basicCats', BASIC_CATS_V);
+    return ok({ added });
+  });
+}
+// the once-only top-up (gate.js calls it when an Admin opens the book): a book made before the list was there, or before it grew
+export function basicCatsDue() { return isAdmin() && !!setting('book') && num(setting('basicCats', 0)) < BASIC_CATS_V; }
+export function createBook(name, withDefaults = true, lang = 'en') {
   return batch(() => {
     const id = uid('BK');
     setSetting('book', { id, name: name || 'Daily Hishab', created: new Date().toISOString(), schema: 1 });
     setSetting('currencies', [{ code: 'USD', symbol: '$', name: 'US Dollar', rate: 120 }]);
+    // (a book made empty, to bring an old book in: the basic categories are not for it now — after the import, the next opening adds the ones the old book lacks)
+    if (!withDefaults) setSetting('basicCats', BASIC_CATS_V);
     if (withDefaults) {
       SEED_ACC.forEach(a => put('acc', { id: uid('A'), name: a[0], type: a[1], cur: a[2], icon: a[3], color: a[4], st: 'Active', limit: '', sday: '', dday: '' }));
-      Object.keys(SEED_CAT).forEach(type => SEED_CAT[type].forEach(c => { const p = put('cat', { id: uid('C'), name: c[0], type, parent: '', budget: 0, color: c[1] }); c[2].forEach(s => put('cat', { id: uid('C'), name: s, type, parent: p.id, budget: 0, color: c[1] })); }));
+      addBasicCategories(lang);                   // the basic categories and sub-categories (in Bangla when the app is in Bangla)
     }
     return id;
   });

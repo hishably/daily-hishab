@@ -6,6 +6,7 @@ import * as sync from './sync.js';
 import * as ads from './ads.js';
 import * as Billing from './billing.js';
 import { pages, acts, inputs, h, sheet, ask, form, toast, render, kv, menu, $, ic, ico, avatar, choose } from './ui.js';
+import { lang, setLang } from './i18n.js';
 import { currencies, typeLabel, isLive } from './ledger.js';
 import { readXlsx, convertV3 } from './importer.js';
 import { num, today, niceDate, parseAmount, byDateDesc, MAIN } from './util.js';
@@ -24,6 +25,9 @@ pages.settings = { title: 'Settings', leave() { bkOpen = false; }, render() {
   const cur = THEMES().find(t => t[0] === theme()) || THEMES()[0], swi = (t, cls) => '<i class="swi' + (cls || '') + '" style="background:' + (t[5] ? 'linear-gradient(90deg,' + t[3][0] + ' 50%,' + t[4] + ' 50%)' : 'linear-gradient(90deg,' + t[3].join(',') + ')') + '">' + (t[5] ? '<b style="background:' + t[5] + '"></b>' : '') + '</i>';
   if (cur) x += card('Appearance', '<button class="acsel" data-a="themeOpen" aria-expanded="' + themeOpen + '">' + swi(cur, ' lg') + '<span class="m"><b>' + h(cur[1]) + '</b><small>' + h(cur[2]) + ' · kept on this device</small></span><span class="chg">' + (themeOpen ? 'Close' : 'Change') + ic('chev', 14, 2.4) + '</span></button>' +
     (themeOpen ? '<div style="margin-top:14px">' + THEME_GROUPS.map(g => '<div class="fl">' + g + '</div><div class="sw">' + THEMES().filter(t => t[2] === g).map(t => '<button data-a="theme" data-t="' + t[0] + '" class="' + (cur[0] === t[0] ? 'on' : '') + '" aria-pressed="' + (cur[0] === t[0]) + '">' + swi(t) + h(t[1]) + '</button>').join('') + '</div>').join('') + '<div class="hint">A colour set uses one colour for the top, one for buttons and one for the round +.</div></div>' : ''));
+  // Language: English, or Bangla for the menus, pages, buttons and labels (js/i18n.js) — kept on this device, like the colours
+  x += card('Language / ভাষা', '<div class="seg" data-en="1" role="group" aria-label="Language">' + [['en', 'English'], ['bn', 'বাংলা']].map(l => '<button type="button" data-a="lang" data-l="' + l[0] + '" class="' + (lang() === l[0] ? 'on' : '') + '" aria-pressed="' + (lang() === l[0]) + '">' + l[1] + '</button>').join('') + '</div>' +
+    '<div class="hint" data-en="1" style="margin-top:8px">Bangla for the menus, pages, buttons and labels. Longer explanations stay in English for now. Kept on this device.<br>মেনু, পাতা, বোতাম ও লেবেল বাংলায় দেখাবে। বড় ব্যাখ্যাগুলো আপাতত ইংরেজিতে থাকবে। এই ডিভাইসে সংরক্ষিত থাকে।</div>');
   x += card('Google Drive sync', !conf ? '<div class="note">Google sign-in is not set up in this copy of the app yet (config.js). The book is kept <b>on this device only</b> — download a backup file regularly.</div>'
     : !a ? '<p class="sm mut" style="margin-bottom:10px">Connect a Google account to keep a copy of the book in your own Google Drive and use it on your other devices.</p><button class="btn p" data-a="gSignIn">Continue with Google</button>'
     : kv('Google account', h(a.email)) + kv('Status', h(syncText()) + (sync.state.error ? '<div class="sm neg">' + h(sync.state.error) + '</div>' : '')) + kv('Last synced', ago(local('lastSync'))) + (local('unsynced') ? kv('Waiting to upload', 'yes') : '') +
@@ -79,6 +83,7 @@ let themeOpen = false, bkOpen = false;
 acts.bkOpen = () => { bkOpen = !bkOpen; render(); };
 acts.themeOpen = () => { themeOpen = !themeOpen; render(); };
 acts.theme = el => { if (window.dhTheme) window.dhTheme(el.dataset.t); render(); };
+acts.lang = el => { setLang(el.dataset.l); render(); toast(el.dataset.l === 'bn' ? 'বাংলা চালু হয়েছে ✓' : 'English ✓'); };
 acts.setName = () => { const u = Acc.me(); form({ title: 'Your name', values: { name: u.name }, focus: 'name', fields: [{ k: 'name', label: 'Name', req: true }], onSubmit: (v, F) => { const r = A.saveUser(Object.assign({}, u, { name: v.name })); if (r.error) return r.error; Acc.startSession(r.user); F.close(); toast('Saved ✓'); } }); };
 acts.setPin = () => { const u = Acc.me(), n = Acc.pinLen(u.role);
   form({ title: 'Change PIN', values: { old: '', p1: '', p2: '' }, focus: 'old', fields: [{ k: 'old', label: 'Current PIN', type: 'password', mode: 'numeric', max: 6, req: true }, { k: 'p1', label: 'New PIN (' + n + ' digits)', type: 'password', mode: 'numeric', max: n, req: true }, { k: 'p2', label: 'New PIN again', type: 'password', mode: 'numeric', max: n, req: true }],
