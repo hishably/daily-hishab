@@ -1,37 +1,198 @@
-/* DAILY HISHAB — public pages (about.html, privacy.html). A ledger page: ruled lines, a red margin line, ink on paper. */
-:root{--paper:#FFFFFF;--ink:#14201B;--soft:#4A5A52;--green:#01452E;--leaf:#059669;--rule:#DCEBE3;--red:#B42318;--tint:#F1F8F4}
-*{box-sizing:border-box}
-html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Bengali",sans-serif}
-a{color:var(--green);text-underline-offset:3px}a:hover{color:var(--leaf)}
-:focus-visible{outline:3px solid var(--leaf);outline-offset:3px;border-radius:4px}
-.top{display:flex;align-items:center;gap:12px;padding:18px 22px;border-bottom:1px solid var(--rule)}
-.top img{width:40px;height:40px;border-radius:9px}
-.top b{font:700 19px/1 Georgia,"Times New Roman","Noto Serif Bengali",serif;color:var(--green)}
-.top nav{margin-left:auto;display:flex;gap:18px;font-size:15px}
-/* the page: a khata sheet with its red margin line */
-main{max-width:760px;margin:0 auto;padding:36px 22px 56px 40px;position:relative}
-main::before{content:"";position:absolute;left:22px;top:0;bottom:0;width:2px;background:var(--red);opacity:.55}
-h1{font:700 clamp(30px,6vw,44px)/1.12 Georgia,"Times New Roman","Noto Serif Bengali",serif;color:var(--green);margin:0 0 14px;letter-spacing:-.01em}
-h2{font:700 22px/1.25 Georgia,"Times New Roman","Noto Serif Bengali",serif;color:var(--green);margin:40px 0 10px}
-h3{font-size:17px;margin:22px 0 4px}
-p,li{max-width:66ch}p{margin:0 0 14px}ul{padding-left:20px;margin:0 0 14px}li{margin-bottom:6px}
-.lead{font-size:19px;color:var(--soft)}
-.go{display:inline-block;margin:10px 14px 0 0;padding:13px 22px;border-radius:8px;background:var(--green);color:#fff;font-weight:600;text-decoration:none}
-.go:hover{background:var(--leaf);color:#fff}
-.go.quiet{background:none;color:var(--green);box-shadow:inset 0 0 0 1.5px var(--green)}
-/* the ledger: the hero of the home page, and the permissions table of the policy */
-table{width:100%;border-collapse:collapse;margin:8px 0 18px;font-size:16px}
-th{text-align:left;font-weight:600;color:var(--soft);font-size:14px;padding:8px 10px;border-bottom:2px solid var(--green)}
-td{padding:10px;border-bottom:1px solid var(--rule);vertical-align:top}
-.khata td:last-child,.khata th:last-child{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-.khata .in{color:var(--leaf)}.khata .out{color:var(--red)}
-.khata tfoot td{border-bottom:0;border-top:2px solid var(--green);font-weight:700}
-.scroll{overflow-x:auto}
-.note{background:var(--tint);border-left:3px solid var(--leaf);padding:14px 16px;border-radius:0 8px 8px 0;margin:0 0 18px}
-.note p:last-child{margin-bottom:0}
-footer{border-top:1px solid var(--rule);padding:20px 22px 30px;font-size:14px;color:var(--soft);text-align:center}
-footer a{margin:0 8px}
-@media (max-width:520px){body{font-size:16px}.top nav{gap:12px;font-size:14px}main{padding:26px 16px 44px 30px}main::before{left:14px}}
+/* DAILY HISHAB — the public pages (about.html, privacy.html, pro.html). Build 39.
+   They look like the app: its deep green top with white cards lying over the edge, its gold coin, its rows.
+   One type family, Anek Bangla (fonts/ — SIL Open Font License, see fonts/OFL.txt): narrow and heavy for headings, plain
+   for text, and the same letters for English and বাংলা. No script, no picture files, nothing loaded from another site. */
+@font-face{font-family:"Anek Bangla";font-style:normal;font-display:swap;font-weight:100 800;font-stretch:75% 125%;src:url(../fonts/anek-bangla-latin.woff2) format("woff2");
+  unicode-range:U+0020-007E,U+00A0-00FF,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+2212}
+@font-face{font-family:"Anek Bangla";font-style:normal;font-display:swap;font-weight:100 800;font-stretch:75% 125%;src:url(../fonts/anek-bangla-bn.woff2) format("woff2");
+  unicode-range:U+0964-0965,U+0980-09FF,U+200C-200D,U+25CC}
 
-ol{padding-left:22px;margin:0 0 14px}
+:root{--forest:#01452E;--deep:#013524;--leaf:#059669;--mint:#E7F5EE;--gold:#F5B82E;--ink:#0F1B2D;--slate:#55627A;--line:#DDE5E1;--paper:#F3F6F5;--card:#fff;--out:#C2372B;
+  --f:"Anek Bangla",system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Bengali",sans-serif;--wrap:1060px;--lift:0 1px 2px rgba(1,53,36,.06),0 14px 34px rgba(1,53,36,.12)}
+*,*::before,*::after{box-sizing:border-box}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-top:20px}
+body{margin:0;background:var(--paper);color:var(--ink);font:400 17.5px/1.58 var(--f);-webkit-font-smoothing:antialiased}
+a{color:var(--forest);text-decoration-thickness:1.5px;text-underline-offset:3px}a:hover{color:var(--leaf)}
+:focus-visible{outline:3px solid var(--gold);outline-offset:3px;border-radius:6px}
+h1,h2,h3{font-family:var(--f);font-stretch:82%;line-height:1.08;margin:0;letter-spacing:-.005em;text-wrap:balance}
+h1{font-weight:750;font-size:clamp(38px,6.4vw,66px)}
+h2{font-weight:720;font-size:clamp(28px,3.6vw,38px);color:var(--forest)}
+h3{font-weight:680;font-size:22px;line-height:1.2}
+p{margin:0 0 14px;max-width:68ch}ul,ol{margin:0 0 14px;padding-left:22px}li{margin-bottom:7px;max-width:66ch}
+b,strong{font-weight:650}
+.wrap{max-width:var(--wrap);margin:0 auto;padding:0 24px}
+.ic{width:24px;height:24px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+/* ---- the green top: the name of the app, the two links, and হিসাব written large behind the words */
+.field{position:relative;background:linear-gradient(100deg,var(--deep),var(--forest) 45%,#0B7A55);color:#fff;border-radius:0 0 34px 34px;overflow:hidden;isolation:isolate}
+.field .mark{position:absolute;z-index:-1;right:-.06em;bottom:-.34em;font-weight:800;font-stretch:75%;font-size:clamp(170px,33vw,430px);line-height:1;color:#fff;opacity:.07;white-space:nowrap;pointer-events:none;user-select:none}
+.bar{display:flex;align-items:center;gap:12px;padding:20px 0}
+.bar img{width:42px;height:42px;border-radius:11px;box-shadow:0 4px 14px rgba(0,0,0,.28)}
+.bar b{font-weight:720;font-stretch:84%;font-size:22px;letter-spacing:.005em}
+.bar nav{margin-left:auto;display:flex;align-items:center;gap:6px}
+.bar nav a{color:#fff;text-decoration:none;font-weight:560;font-size:16px;padding:9px 14px;border-radius:999px}
+.bar nav a:hover{background:rgba(255,255,255,.14);color:#fff}
+.bar nav a.on{background:#fff;color:var(--forest)}
+.field .lead{font-size:20px;line-height:1.5;color:#D9EEE4;max-width:54ch}
+.btns{display:flex;flex-wrap:wrap;gap:12px;margin-top:26px}
+.go{display:inline-flex;align-items:center;gap:9px;padding:14px 24px;border-radius:14px;background:var(--gold);color:#1F2A10;font-weight:680;font-size:17px;text-decoration:none;box-shadow:0 6px 18px rgba(0,0,0,.22)}
+.go:hover{background:#FFCB4D;color:#1F2A10}
+.go.quiet{background:none;color:#fff;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.55)}.go.quiet:hover{background:rgba(255,255,255,.12);color:#fff}
+
+/* about: the words at the left, a page of the khata at the right — it hangs over the edge of the green, as cards do in the app */
+.hero{display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,.88fr);gap:44px;align-items:end;padding:34px 0 0}
+.hero .say{padding-bottom:64px}
+.hero h1{margin-bottom:18px}
+.khata{background:var(--card);color:var(--ink);border-radius:24px 24px 0 0;box-shadow:var(--lift);padding:20px 20px 10px;margin:0;list-style:none}
+.khata .day{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:0 4px 12px;border-bottom:1px solid var(--line);margin:0;max-width:none}
+.khata .day span{color:var(--slate);font-size:15px}.khata .day b{font-stretch:84%;font-size:19px}
+.khata li{display:flex;align-items:center;gap:13px;padding:12px 4px;border-bottom:1px solid var(--line);margin:0;max-width:none}
+.khata li:last-child{border-bottom:0}
+.khata .dot{width:40px;height:40px;border-radius:13px;display:grid;place-items:center;flex:none;background:var(--mint);color:var(--leaf)}
+.khata .o .dot{background:#FBECEA;color:var(--out)}
+.khata .t{flex:1;min-width:0;line-height:1.25}.khata .t b{display:block;font-weight:620}.khata .t small{color:var(--slate);font-size:14.5px}
+.khata .a{font-weight:680;font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--leaf)}.khata .o .a{color:var(--out)}
+.khata .sum{background:var(--forest);color:#fff;border-radius:16px;padding:14px 16px;margin:8px 0 10px;border:0}
+.khata .sum .t b{font-weight:560;color:#CFE9DD}.khata .sum .a{color:#fff;font-size:24px;font-stretch:84%}
+.khata .sum .dot{background:var(--gold);color:#3A2A00;border-radius:50%;font-weight:800;font-size:20px}
+
+/* ---- the page under the green */
+.page{padding:64px 0 24px}
+.part{padding:0 0 64px}
+.part>h2{margin-bottom:10px}
+.part>.sub{color:var(--slate);font-size:19px;margin-bottom:28px}
+
+/* what you can do: a ledger of its own — the heading of a group at the left, its lines at the right */
+.ledger{border-top:2px solid var(--forest);margin:26px 0 0}
+.ledger section{display:grid;grid-template-columns:270px minmax(0,1fr);gap:28px;padding:26px 0;border-bottom:1px solid var(--line)}
+.ledger header{display:flex;align-items:flex-start;gap:14px}
+.ledger .tile{width:48px;height:48px;border-radius:15px;background:var(--forest);color:#fff;display:grid;place-items:center;flex:none}
+.ledger section:nth-child(even) .tile{background:var(--gold);color:#3A2A00}
+.ledger h3{padding-top:9px}
+.ledger h3 small{display:inline-block;font:650 12.5px/1 var(--f);font-stretch:100%;color:#3A2A00;background:var(--gold);padding:5px 9px 4px;border-radius:999px;margin-left:6px;vertical-align:3px;letter-spacing:.01em}
+.ledger ul{list-style:none;padding:0;margin:0;columns:2;column-gap:34px}
+.ledger li{break-inside:avoid;padding:0 0 12px 20px;margin:0;position:relative;max-width:none;font-size:16.5px;line-height:1.5}
+.ledger li::before{content:"";position:absolute;left:0;top:.62em;width:8px;height:8px;border-radius:50%;background:var(--leaf)}
+
+/* where the records live: two places, and one that is crossed out */
+.homes{display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;margin:24px 0 18px}
+.home{background:var(--card);border-radius:20px;padding:22px;box-shadow:0 1px 2px rgba(1,53,36,.06)}
+.home .ic{width:30px;height:30px;color:var(--leaf);margin-bottom:12px}
+.home h3{font-size:20px;margin-bottom:6px}.home p{font-size:16px;color:var(--slate);margin:0}
+.home.no{background:none;box-shadow:inset 0 0 0 1.5px var(--line)}
+.home.no .ic{color:var(--out)}.home.no h3{text-decoration:line-through;text-decoration-color:var(--out);text-decoration-thickness:2px}
+
+/* backups: three files, drawn as files */
+.files{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:22px 0 20px}
+.file{position:relative;background:var(--card);padding:24px 22px 22px;border-radius:6px 0 18px 18px;clip-path:polygon(0 0,calc(100% - 34px) 0,100% 34px,100% 100%,0 100%)}
+.file::after{content:"";position:absolute;right:0;top:0;width:34px;height:34px;background:var(--line);border-radius:0 0 0 8px}
+.file b{display:block;font-weight:780;font-stretch:78%;font-size:44px;line-height:1;color:var(--forest);margin-bottom:12px}
+.file:nth-child(2) b{color:var(--leaf)}.file:nth-child(3) b{color:#8A6400}
+.file p{font-size:16px;margin:0;color:var(--slate)}.file p strong{color:var(--ink)}
+
+/* if the book is deleted: what happened → what the app does */
+.ifthen{margin:22px 0 18px;border-radius:20px;overflow:hidden;background:var(--card);box-shadow:0 1px 2px rgba(1,53,36,.06)}
+.ifthen div{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);border-bottom:1px solid var(--line)}
+.ifthen div:last-child{border-bottom:0}
+.ifthen p{margin:0;padding:20px 22px;max-width:none;font-size:16.5px}
+.ifthen p:first-child{background:var(--mint);font-weight:620;color:var(--forest);display:flex;gap:12px;align-items:flex-start}
+.ifthen p:first-child .ic{margin-top:1px}
+
+/* a forgotten PIN: three steps, in their order */
+.steps{list-style:none;padding:0;margin:22px 0 18px;display:grid;grid-template-columns:repeat(3,1fr);gap:16px;counter-reset:s}
+.steps li{counter-increment:s;background:var(--card);border-radius:20px;padding:20px 22px 22px;margin:0;max-width:none;font-size:16.5px;box-shadow:0 1px 2px rgba(1,53,36,.06)}
+.steps li::before{content:counter(s);display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:var(--forest);color:#fff;font-weight:720;font-size:19px;margin-bottom:12px}
+.steps li b{display:block;font-size:19px;font-stretch:88%;margin-bottom:3px}
+.pin{display:inline-flex;gap:9px;vertical-align:middle;margin-left:6px}.pin i{width:13px;height:13px;border-radius:50%;background:var(--forest)}.pin i:last-child{background:none;box-shadow:inset 0 0 0 2px var(--forest)}
+
+/* permissions: two, each with what it is for */
+.asks{display:grid;gap:14px;margin:20px 0 16px}
+.ask{display:grid;grid-template-columns:52px minmax(0,1fr);gap:16px;background:var(--card);border-radius:20px;padding:20px 22px;box-shadow:0 1px 2px rgba(1,53,36,.06)}
+.ask .tile{width:52px;height:52px;border-radius:16px;background:var(--mint);color:var(--forest);display:grid;place-items:center}
+.ask p{margin:0;max-width:none}.ask p+p{color:var(--slate);font-size:16.5px;margin-top:4px}
+
+/* tables: Free and Pro; the permissions of the policy */
+.scroll{overflow-x:auto;border-radius:20px;background:var(--card);box-shadow:0 1px 2px rgba(1,53,36,.06);margin:22px 0 18px}
+table{width:100%;border-collapse:collapse;font-size:16.5px}
+th,td{text-align:left;padding:15px 20px;border-bottom:1px solid var(--line);vertical-align:top}
+tbody tr:last-child td,tbody tr:last-child th{border-bottom:0}
+thead th{background:var(--forest);color:#fff;font-weight:650;font-stretch:88%;font-size:18px;border-bottom:0}
+.plans th[scope=row]{font-weight:560;color:var(--slate);width:34%}
+.plans thead th:last-child{background:var(--gold);color:#3A2A00}
+.plans td:last-child{background:#FFFAEB;font-weight:560}
+
+/* the foot */
+.end{background:var(--deep);color:#CFE9DD;border-radius:34px 34px 0 0;margin-top:8px;padding:44px 0 30px}
+.end h2{color:#fff;margin-bottom:8px}.end p{max-width:60ch}.end a{color:#fff}
+.end .links{display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:26px;padding-top:20px;border-top:1px solid rgba(255,255,255,.16);font-size:15.5px}
+.end .links a{color:#CFE9DD;text-decoration:none}.end .links a:hover{color:#fff;text-decoration:underline}
+
+/* ---- the privacy policy (and pro.html): a shorter top, the short answers lying over its edge, the contents at the left */
+.top2{padding:20px 0 96px}
+.top2 h1{font-size:clamp(36px,5.6vw,58px);margin-bottom:10px}
+.top2 .lead{margin:0}
+.facts{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:-62px 0 0;position:relative;list-style:none;padding:0}
+.facts li{background:var(--card);border-radius:20px;padding:18px 18px 20px;box-shadow:var(--lift);margin:0;max-width:none;font-size:15.5px;line-height:1.45;color:var(--slate)}
+.facts .ic{width:28px;height:28px;color:var(--leaf);margin-bottom:10px;display:block}
+.facts li.no .ic{color:var(--out)}
+.facts b{display:block;color:var(--ink);font-size:18.5px;font-stretch:88%;line-height:1.2;margin-bottom:4px}
+.doc{display:grid;grid-template-columns:250px minmax(0,1fr);gap:56px;padding:56px 0 40px;align-items:start}
+.toc{position:sticky;top:20px;font-size:15.5px;max-height:calc(100vh - 40px);overflow:auto;padding-right:4px}
+.toc summary{font-weight:700;font-stretch:86%;font-size:18px;color:var(--forest);list-style:none;margin-bottom:10px;cursor:default}
+.toc summary::-webkit-details-marker{display:none}
+.toc ol{list-style:none;padding:0;margin:0;counter-reset:t;border-left:2px solid var(--line)}
+.toc li{counter-increment:t;margin:0}
+.toc a{display:block;padding:6px 0 6px 14px;margin-left:-2px;border-left:2px solid transparent;text-decoration:none;color:var(--slate);line-height:1.3}
+.toc a::before{content:counter(t) ". ";font-variant-numeric:tabular-nums;color:var(--leaf);font-weight:650}
+.toc a:hover{color:var(--forest);border-left-color:var(--gold)}
+.law{counter-reset:h}
+.law section{padding:0 0 38px;scroll-margin-top:20px}
+.law section:target h2{text-decoration:underline;text-decoration-color:var(--gold);text-decoration-thickness:4px;text-underline-offset:6px}
+.law h2{counter-increment:h;font-size:clamp(25px,3vw,31px);margin:0 0 12px;display:flex;gap:12px;align-items:baseline}
+.law h2::before{content:counter(h);flex:none;min-width:36px;height:36px;padding:0 6px;border-radius:12px;background:var(--forest);color:#fff;font-size:19px;display:inline-grid;place-items:center;transform:translateY(-2px)}
+.law p,.law li{max-width:70ch}
+.law .scroll{margin:14px 0 6px}
+/* a list whose every line begins with what it is about: the name at the left, the text at the right */
+.terms{list-style:none;padding:0;margin:14px 0 14px;border-top:1px solid var(--line)}
+.terms li{display:grid;grid-template-columns:200px minmax(0,1fr);gap:20px;padding:14px 0;border-bottom:1px solid var(--line);margin:0;max-width:none}
+.terms li>b{color:var(--forest);font-stretch:90%;line-height:1.3}
+.terms li>span{max-width:62ch}
+.note{background:var(--card);border-left:4px solid var(--gold);border-radius:0 16px 16px 0;padding:16px 20px;margin:0 0 18px}
+.note p:last-child{margin-bottom:0}
+
+/* pro.html: one plain column under the short top */
+.plain{max-width:760px;margin:0 auto;padding:44px 24px 56px}
+.plain h2{font-size:28px;margin:34px 0 10px}
+.plain .go{box-shadow:none;margin-top:4px}
+footer.small{padding:18px 24px 30px;text-align:center;color:var(--slate);font-size:15px}
+
+@media (max-width:900px){
+  .hero{grid-template-columns:1fr;gap:26px}.hero .say{padding-bottom:0}
+  .ledger section{grid-template-columns:1fr;gap:14px}.ledger h3{padding-top:10px}
+  .homes,.files,.steps{grid-template-columns:1fr}
+  .facts{grid-template-columns:1fr 1fr}
+  .doc{grid-template-columns:1fr;gap:26px;padding-top:36px}
+  .toc{position:static;max-height:none;background:var(--card);border-radius:18px;padding:14px 18px}
+  .toc summary{cursor:pointer;margin:0;display:flex;justify-content:space-between;align-items:center}
+  .toc summary::after{content:"+";font-size:24px;line-height:1;color:var(--leaf)}.toc[open] summary::after{content:"−"}
+  .toc[open] summary{margin-bottom:10px}
+  .terms li{grid-template-columns:1fr;gap:3px}
+}
+@media (max-width:640px){
+  body{font-size:16.5px}.wrap{padding:0 18px}
+  .field{border-radius:0 0 26px 26px}.field .lead{font-size:18px}
+  .bar b{font-size:19px}.bar img{width:36px;height:36px}.bar nav a{padding:8px 11px;font-size:15px}
+  .go{padding:13px 20px}
+  .page{padding-top:46px}.part{padding-bottom:48px}
+  .ledger ul{columns:1}
+  .ifthen div{grid-template-columns:1fr}
+  .file b{font-size:38px}
+  th,td{padding:12px 14px}.plans th[scope=row]{width:auto}
+  .facts{grid-template-columns:1fr;margin-top:-54px}
+  .law table,.law tbody,.law tr,.law td{display:block}.law thead{display:none}
+  .law td:first-child{font-weight:650;color:var(--forest);border-bottom:0;padding-bottom:2px}.law td:last-child{padding-top:4px}
+  .end{border-radius:26px 26px 0 0}
+}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+@media print{.field{background:none;color:#000;border-radius:0}.field .mark,.bar nav,.btns,.toc{display:none}.field .lead{color:#333}body{background:#fff}.facts li,.khata{box-shadow:none;border:1px solid #ccc}.end{background:none;color:#000}.end h2,.end a{color:#000}}

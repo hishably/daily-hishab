@@ -114,21 +114,23 @@ export function trashedSheet() { if (trashL) return;
 acts.syncNow = async () => { toast('Syncing…'); const r = await sync.syncNow(); toast(r.error ? r.error : r.offline ? 'You are offline — saved on this device' : 'Up to date ✓', !!r.error); render(); };
 // was Pro bought with Google Play? (its licence id starts with P; a License Key's with L)
 const playLic = () => { const l = local('lic') || {}; return l.via === 'play' || /^P\d/.test(String(l.licenseId || '')); };
-// OUTSIDE the Android app: a chat with the seller on WhatsApp, the buyer's Google e-mail already written in the message —
-// so the seller gets the buyer's WhatsApp number and Google account in one message, and no server is involved.
-export const waLink = () => { const n = String(CFG().WHATSAPP || '').replace(/\D/g, ''), a = sync.account(); return n ? 'https://wa.me/' + n + '?text=' + encodeURIComponent('Assalamu alaikum. I want Daily Hishab Pro (a License Key).' + (a && a.email ? '\nMy Google account: ' + a.email : '')) : ''; };
 // plain icons of the app's own set: a speech bubble for the chat, a bag for the purchase
 const WA_IC = '<svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 01-12.3 7.4L3 20.5l1.6-5.4A8.4 8.4 0 1121 11.5z"/></svg>', GP_IC = ic('bag', 18, 2);
 // SUPPORT on WhatsApp — help with the app, or with a key that does not work. It is support, not a shop: the message that is
 // written for the user says "I need help", and nothing inside the Android app says that a key can be had there (Google Play's
 // Payments policy lets an app point to help, not to another way of paying).
-export const helpLink = about => { const n = String(CFG().WHATSAPP || '').replace(/\D/g, ''), a = sync.account(); return n ? 'https://wa.me/' + n + '?text=' + encodeURIComponent('Assalamu alaikum. I need help with ' + (about === 'key' ? 'my Daily Hishab License Key' : 'Daily Hishab') + '.' + (a && a.email ? '\nMy Google account: ' + a.email : '')) : ''; };
+// (build 39) `about`: 'key' a key that does not work · 'upgrade' a problem with upgrading to Pro · nothing: the app in general.
+// A number of fewer than 8 digits is not a WhatsApp number (config.js comes with '880'): then there is no button at all.
+export const helpLink = about => { const n = String(CFG().WHATSAPP || '').replace(/\D/g, ''), a = sync.account(); return n.length >= 8 ? 'https://wa.me/' + n + '?text=' + encodeURIComponent('Assalamu alaikum. I need help with ' + (about === 'key' ? 'my Daily Hishab License Key' : about === 'upgrade' ? 'upgrading to Daily Hishab Pro' : 'Daily Hishab') + '.' + (a && a.email ? '\nMy Google account: ' + a.email : '')) : ''; };
 // UPGRADE TO PRO.
 //   · Inside the Android app: the main thing is "Buy Pro" with Google Play. Under it a small link, "I have a License Key", opens the
 //     key box (for someone who already has a key); under the box, small and grey: "Problem with your key? Contact support". No
 //     word about where a key is bought — an app from Google Play may not lead its users to another way of paying.
 //     (Where Google Play's button cannot be shown — the product is not set up yet — the key box is there at once.)
-//   · Outside the app (a browser, a PC): the key box, how to get a key (UPGRADE_HELP) and "Message us on WhatsApp".
+//   · Outside the app (a browser, a PC) — build 39: PRO IS BOUGHT WITH GOOGLE PLAY, in the Android app. The box says so (with
+//     the link to the app when PLAY_URL is set): someone who bought it there signs in here with the same Google account and
+//     Pro is on. Under that, the key box for a License Key someone has from before, and "A problem with upgrading? Contact
+//     support". Nothing offers a key for sale any more. (UPGRADE_HELP, when you fill it in, is still shown here.)
 export function keyForm(done) {
   const inApp = Acc.inApp(), a = sync.account(), mail = a && a.email ? a.email : 'your Google account'; let prod = null, busy = false, wait = true, keyOpen = false;
   const keyOn = () => !wait && (!prod || keyOpen);                 // the key box: behind its link where there is a Google Play button
@@ -142,9 +144,11 @@ export function keyForm(done) {
       { k: 'waiting', type: 'html', show: () => wait, html: () => '<div class="hint">One moment…</div>' },
       { k: 'play', type: 'html', show: () => !!prod, html: () => '<button type="button" class="btn p w upb" data-fa="buy">' + GP_IC + '<span>Buy Pro' + (prod.price ? ' — ' + h(prod.price) : '') + '</span></button><div class="hint">One payment with Google Play — not a subscription. Pro is for <b>' + h(mail) + '</b>: on all your devices, and for your staff.</div>' },
       { k: 'havekey', type: 'html', show: () => !!prod && !keyOpen, html: () => '<button type="button" class="upk" data-fa="showKey">I have a License Key</button>' },
-      { k: 'wa', type: 'html', show: () => !inApp && !prod && !!waLink(), html: () => '<a class="btn w upb wa" href="' + h(waLink()) + '" target="_blank" rel="noopener">' + WA_IC + '<span>Message us on WhatsApp</span></a><div class="hint">It opens WhatsApp with a message to us that already has your Google account in it (' + h(mail) + '). When you have the key, type it below.</div>' },
+      { k: 'play2', type: 'html', show: () => !inApp && !prod, html: () => '<div class="note" style="margin-bottom:10px">Pro is bought in the <b>Daily Hishab Android app</b>, with Google Play: Settings → Plan → Upgrade to Pro. Bought it there? Sign in here with the same Google account (' + h(mail) + ') and Pro is on.</div>' +
+          (CFG().PLAY_URL ? '<a class="btn w upb" href="' + h(CFG().PLAY_URL) + '" target="_blank" rel="noopener">' + GP_IC + '<span>Get the app on Google Play</span></a>' : '') + '<div class="hint">Have a License Key from before? Type it below.</div>' },
       { k: 'key', label: 'License Key', req: true, show: keyOn, ph: 'DH-XXXX-XXXX-XXXX-XXXX' },
-      { k: 'keyhelp', type: 'html', show: () => inApp && keyOn() && !!helpLink('key'), html: () => '<div class="uph">Problem with your key? <a href="' + h(helpLink('key')) + '" target="_blank" rel="noopener">Contact support</a></div>' }],
+      { k: 'keyhelp', type: 'html', show: () => inApp && keyOn() && !!helpLink('key'), html: () => '<div class="uph">Problem with your key? <a href="' + h(helpLink('key')) + '" target="_blank" rel="noopener">Contact support</a></div>' },
+      { k: 'uphelp', type: 'html', show: () => !inApp && keyOn() && !!helpLink('upgrade'), html: () => '<div class="uph">A problem with upgrading? <a href="' + h(helpLink('upgrade')) + '" target="_blank" rel="noopener">Contact support</a></div>' }],
     onSubmit: async (v, FF) => { if (!keyOn()) return; let r; try { r = await Acc.activate(v.key); } catch (e) { return e.message; } if (r.error) return r.error; fin(r.note); } });
   goBtn();
   Billing.product().catch(() => null).then(p => { if (!F.L.el.isConnected) return; wait = false; prod = p || null; F.refresh(); goBtn(); if (keyOn() && !inApp) { const el = F.L.el.querySelector('[data-k="key"]'); if (el) el.focus({ preventScroll: true }); } });

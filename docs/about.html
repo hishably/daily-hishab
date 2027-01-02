@@ -5,129 +5,203 @@
 <meta name="description" content="Daily Hishab is an accounting app for personal and small-business money in Bangladesh. Your records stay on your device and in your own Google Drive, with automatic backups in JSON, Excel and CSV.">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#059669">
+<meta name="theme-color" content="#013524">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="preload" href="fonts/anek-bangla-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/pages.css">
 </head>
 <body>
-<header class="top">
-  <img src="icons/icon-192.png" alt="">
-  <b>Daily Hishab</b>
-  <nav><a href="privacy.html">Privacy</a><a href="./">Open the app</a></nav>
-</header>
-<main>
-  <h1>Your daily hishab, on your phone and in your own Google Drive</h1>
-  <p class="lead">Daily Hishab (হিসাব) is an accounting app for personal and small-business money in Bangladesh. You write down what came in and what went out; it keeps the balances, the debts, the card bills and the tax figures.</p>
+<svg hidden>
+  <symbol id="i-in" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
+  <symbol id="i-out" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M3 7.5A2.5 2.5 0 015.5 5H18v3M3 7.5V17a2 2 0 002 2h14a2 2 0 002-2v-7a2 2 0 00-2-2H5.5A2.5 2.5 0 013 7.5z"/><circle cx="16.5" cy="13.5" r="1.2"/></symbol>
+  <symbol id="i-people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5M16 5.2a3.2 3.2 0 010 5.6M18 13.8c1.8.8 3 2.6 3 5.2"/></symbol>
+  <symbol id="i-card" viewBox="0 0 24 24"><rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h4"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V4M4 20h16M8.5 16v-4M13 16V8M17.5 16v-6"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6.5" y="3" width="11" height="18" rx="2.5"/><path d="M10.5 17.5h3"/></symbol>
+  <symbol id="i-staff" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.4"/><path d="M5 20c0-3.6 3.1-6 7-6s7 2.4 7 6"/><path d="M18.5 4.5v4M16.5 6.5h4"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18.5a4 4 0 01-.6-7.95 5.8 5.8 0 0111.2 1.1A3.5 3.5 0 0117 18.5z"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect x="4" y="4.5" width="16" height="6" rx="1.8"/><rect x="4" y="13.5" width="16" height="6" rx="1.8"/><path d="M7.5 7.5h.01M7.5 16.5h.01M3 21L21 3"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5"/></symbol>
+  <symbol id="i-gone" viewBox="0 0 24 24"><path d="M6 3.5h8l4 4V20.5H6z"/><path d="M9.5 11l5 5M14.5 11l-5 5"/></symbol>
+  <symbol id="i-new" viewBox="0 0 24 24"><rect x="6.5" y="3" width="11" height="18" rx="2.5"/><path d="M12 9v6M9 12h6"/></symbol>
+  <symbol id="i-id" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="9" cy="11" r="2.2"/><path d="M5.8 16c.5-1.6 1.7-2.4 3.2-2.4s2.7.8 3.2 2.4M15 10h3M15 13.5h3"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7.5A2 2 0 015 5.5h4l2 2.2h8a2 2 0 012 2V17a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></symbol>
+</svg>
 
-  <div class="scroll">
-  <table class="khata" aria-label="Example of a day in Daily Hishab">
-    <thead><tr><th>Date</th><th>Entry</th><th>Account</th><th>Amount</th></tr></thead>
-    <tbody>
-      <tr><td>18 Nov</td><td>Salary</td><td>Bank</td><td class="in">+ ৳40,000</td></tr>
-      <tr><td>18 Nov</td><td>Bazar</td><td>Cash</td><td class="out">− ৳900</td></tr>
-      <tr><td>18 Nov</td><td>Gas bill</td><td>bKash</td><td class="out">− ৳1,500</td></tr>
-      <tr><td>18 Nov</td><td>Rickshaw</td><td>Cash</td><td class="out">− ৳120</td></tr>
-    </tbody>
-    <tfoot><tr><td colspan="3">Balance for the day</td><td>৳37,480</td></tr></tfoot>
-  </table>
+<div class="field">
+  <span class="mark" aria-hidden="true">হিসাব</span>
+  <div class="wrap">
+    <header class="bar">
+      <img src="icons/icon-192.png" alt="">
+      <b>Daily Hishab</b>
+      <nav><a href="privacy.html">Privacy</a><a class="on" href="./">Open the app</a></nav>
+    </header>
+    <div class="hero">
+      <div class="say">
+        <h1>Your daily hishab, on your phone and in your own Google Drive</h1>
+        <p class="lead">Daily Hishab (হিসাব) is an accounting app for personal and small-business money in Bangladesh. You write down what came in and what went out; it keeps the balances, the debts, the card bills and the tax figures.</p>
+        <div class="btns"><a class="go" href="./">Open Daily Hishab</a><a class="go quiet" href="privacy.html">Read the privacy policy</a></div>
+      </div>
+      <ul class="khata" aria-label="Example of a day in Daily Hishab">
+        <li class="day"><b>18 November</b><span>4 entries</span></li>
+        <li><span class="dot"><svg class="ic"><use href="#i-in"/></svg></span><span class="t"><b>Salary</b><small>Bank</small></span><span class="a">+ ৳40,000</span></li>
+        <li class="o"><span class="dot"><svg class="ic"><use href="#i-out"/></svg></span><span class="t"><b>Bazar</b><small>Cash</small></span><span class="a">− ৳900</span></li>
+        <li class="o"><span class="dot"><svg class="ic"><use href="#i-out"/></svg></span><span class="t"><b>Gas bill</b><small>bKash</small></span><span class="a">− ৳1,500</span></li>
+        <li class="o"><span class="dot"><svg class="ic"><use href="#i-out"/></svg></span><span class="t"><b>Rickshaw</b><small>Cash</small></span><span class="a">− ৳120</span></li>
+        <li class="sum"><span class="dot" aria-hidden="true">৳</span><span class="t"><b>Balance for the day</b></span><span class="a">৳37,480</span></li>
+      </ul>
+    </div>
   </div>
+</div>
 
-  <a class="go" href="./">Open Daily Hishab</a>
-  <a class="go quiet" href="privacy.html">Read the privacy policy</a>
+<main class="page wrap">
 
-  <h2>What you can do with it</h2>
+  <section class="part">
+    <h2>What you can do with it</h2>
+    <div class="ledger">
+      <section>
+        <header><span class="tile"><svg class="ic"><use href="#i-wallet"/></svg></span><h3>Everyday accounts</h3></header>
+        <ul>
+          <li>Record income, expenses and transfers across cash, bank, mobile banking (bKash, Nagad and others) and credit cards. One + button has a tile for every kind of entry.</li>
+          <li>Split one amount over several purposes, and edit or reverse any entry later.</li>
+          <li>Start with ready-made categories and sub-categories for a household or a small business, in English or Bangla. Add your own, and search them wherever you choose one.</li>
+          <li>Keep money in taka and in US dollars or other currencies, with exchange rates and fees.</li>
+          <li>Search the whole book: entries, people and accounts.</li>
+          <li>Balances and net worth stay hidden on the Dashboard until you ask to see them.</li>
+        </ul>
+      </section>
+      <section>
+        <header><span class="tile"><svg class="ic"><use href="#i-people"/></svg></span><h3>Dues, loans and people</h3></header>
+        <ul>
+          <li>Track what you owe and what others owe you, with each person, business or organization: things bought on credit (বাকি), advances, payables, receivables and set-offs.</li>
+          <li>Record loans given and taken, and each repayment.</li>
+          <li>Record Sadaqah, Zakat, gifts and donations by kind.</li>
+          <li>Share a person’s statement, or the receipt of one entry, as a picture on WhatsApp or any other app.</li>
+        </ul>
+      </section>
+      <section>
+        <header><span class="tile"><svg class="ic"><use href="#i-card"/></svg></span><h3>Cards, savings and investments</h3></header>
+        <ul>
+          <li>See each credit card’s bill: what is payable this month, what comes next month, the limit, and instalment (EMI) plans.</li>
+          <li>Keep deposits, FDRs and DPS schemes, with instalments, due dates and what is overdue.</li>
+          <li>Keep insurance policies with their premiums, claims and maturity.</li>
+          <li>Keep shares, mutual funds, bonds and savings certificates: buying, selling, dividends, coupons and the market price.</li>
+          <li>Follow business investments and projects, each with its income, costs and profit.</li>
+        </ul>
+      </section>
+      <section>
+        <header><span class="tile"><svg class="ic"><use href="#i-chart"/></svg></span><h3>Plans, reports and tax</h3></header>
+        <ul>
+          <li>Plan shopping lists and turn them into entries when you buy.</li>
+          <li>Set budgets by category.</li>
+          <li>Read thirteen reports: Income, Expense, Profit &amp; Loss, Cash Flow, Entry Summary, Balance Sheet, Net Worth, Receivable, Payable, Investment, Budget, Account Balances and Party Balances.</li>
+          <li>Prepare Bangladesh income-tax figures from your own records, step by step in the order of the return. They are an estimate to check for your year.</li>
+          <li>Export the whole book and every report to one Excel file, or all entries to a CSV file.</li>
+        </ul>
+      </section>
+      <section>
+        <header><span class="tile"><svg class="ic"><use href="#i-phone"/></svg></span><h3>Made for the phone</h3></header>
+        <ul>
+          <li>Keep working with no internet. Entries are saved on the device at once and copied to Google Drive when the connection returns.</li>
+          <li>Use it in English or Bangla (বাংলা), and choose the colours.</li>
+          <li>Use the same book on your other devices by signing in with the same Google account.</li>
+        </ul>
+      </section>
+      <section>
+        <header><span class="tile"><svg class="ic"><use href="#i-staff"/></svg></span><h3>Staff accounts <small>Pro</small></h3></header>
+        <ul>
+          <li>Invite staff by their Google account. Each has their own PIN and a role: an Admin can edit, reverse and manage; an Accountant can add entries.</li>
+          <li>Remove a staff member’s access at any time. The sharing of the book in Google Drive is removed with it.</li>
+          <li>Staff accounts are part of Pro. Watching an ad does not open them.</li>
+        </ul>
+      </section>
+    </div>
+  </section>
 
-  <h3>Everyday accounts</h3>
-  <ul>
-    <li>Record income, expenses and transfers across cash, bank, mobile banking (bKash, Nagad and others) and credit cards. One + button has a tile for every kind of entry.</li>
-    <li>Split one amount over several purposes, and edit or reverse any entry later.</li>
-    <li>Start with ready-made categories and sub-categories for a household or a small business, in English or Bangla. Add your own, and search them wherever you choose one.</li>
-    <li>Keep money in taka and in US dollars or other currencies, with exchange rates and fees.</li>
-    <li>Search the whole book: entries, people and accounts.</li>
-    <li>Balances and net worth stay hidden on the Dashboard until you ask to see them.</li>
-  </ul>
+  <section class="part">
+    <h2>Where your records live</h2>
+    <p class="sub">Daily Hishab does not keep your accounts on its own servers.</p>
+    <div class="homes">
+      <div class="home"><svg class="ic"><use href="#i-phone"/></svg><h3>On your device</h3><p>Your book is stored on the device, so it opens at once and works with no internet.</p></div>
+      <div class="home"><svg class="ic"><use href="#i-cloud"/></svg><h3>In your own Google Drive</h3><p>A copy is kept as one file in your Drive, together with a folder of automatic backups.</p></div>
+      <div class="home no"><svg class="ic"><use href="#i-server"/></svg><h3>On our servers</h3><p>Nothing of your book is there. We cannot open it.</p></div>
+    </div>
+    <p>The copy in your Drive is how your other devices, and the staff you invite, see the same book. The files belong to you: you can download or delete them at any time.</p>
+  </section>
 
-  <h3>Dues, loans and people</h3>
-  <ul>
-    <li>Track what you owe and what others owe you, with each person, business or organization: things bought on credit (বাকি), advances, payables, receivables and set-offs.</li>
-    <li>Record loans given and taken, and each repayment.</li>
-    <li>Record Sadaqah, Zakat, gifts and donations by kind.</li>
-    <li>Share a person’s statement, or the receipt of one entry, as a picture on WhatsApp or any other app.</li>
-  </ul>
+  <section class="part">
+    <h2>Backups in JSON, Excel and CSV</h2>
+    <p>On the owner’s device the app backs the book up by itself, in the folder “Daily Hishab Backups” in your Drive: one backup a day (the last 30 are kept), one a week (the last 10) and one a month (the last 36, which is three years). You can also tap “Back up now” at any time.</p>
+    <p>Every backup is saved as three files with the same name:</p>
+    <div class="files">
+      <div class="file"><b>.json</b><p><strong>The whole book.</strong> This is the file a restore reads.</p></div>
+      <div class="file"><b>.xlsx</b><p><strong>The same book in Excel</strong>, with one tab for each part and each report. It opens in Excel or Google Sheets.</p></div>
+      <div class="file"><b>.csv</b><p><strong>Every entry in one plain file</strong> that any program can open.</p></div>
+    </div>
+    <p>At the start of each month an Excel report of the month that ended is saved there as well and sent to every Admin. You can also download a backup file to keep yourself, and restore the book from any backup in Settings → Backup Center.</p>
+  </section>
 
-  <h3>Cards, savings and investments</h3>
-  <ul>
-    <li>See each credit card’s bill: what is payable this month, what comes next month, the limit, and instalment (EMI) plans.</li>
-    <li>Keep deposits, FDRs and DPS schemes, with instalments, due dates and what is overdue.</li>
-    <li>Keep insurance policies with their premiums, claims and maturity.</li>
-    <li>Keep shares, mutual funds, bonds and savings certificates: buying, selling, dividends, coupons and the market price.</li>
-    <li>Follow business investments and projects, each with its income, costs and profit.</li>
-  </ul>
+  <section class="part">
+    <h2>If your book is deleted from Google Drive</h2>
+    <p>A file can be deleted by mistake. The app looks for a way back before anything is lost.</p>
+    <div class="ifthen">
+      <div><p><svg class="ic"><use href="#i-trash"/></svg>The book file is in the Drive trash.</p><p>The app tells you and offers “Restore from the trash”. The same file comes back with every entry.</p></div>
+      <div><p><svg class="ic"><use href="#i-gone"/></svg>The file was deleted for good, and one of your own devices still holds the book.</p><p>That device saves the whole book to your Drive again by itself at its next sync.</p></div>
+      <div><p><svg class="ic"><use href="#i-new"/></svg>The file is gone and the device holds nothing, for example on a new phone.</p><p>After you sign in, the app offers the latest backup, or any other backup you choose, before a new book can be started. It also finds backups that are in the Drive trash.</p></div>
+    </div>
+    <p>Google empties its trash after 30 days. After that, the backups and your devices are where the book can come back from.</p>
+  </section>
 
-  <h3>Plans, reports and tax</h3>
-  <ul>
-    <li>Plan shopping lists and turn them into entries when you buy.</li>
-    <li>Set budgets by category.</li>
-    <li>Read thirteen reports: Income, Expense, Profit &amp; Loss, Cash Flow, Entry Summary, Balance Sheet, Net Worth, Receivable, Payable, Investment, Budget, Account Balances and Party Balances.</li>
-    <li>Prepare Bangladesh income-tax figures from your own records, step by step in the order of the return. They are an estimate to check for your year.</li>
-    <li>Export the whole book and every report to one Excel file, or all entries to a CSV file.</li>
-  </ul>
+  <section class="part">
+    <h2>Your PIN, and a forgotten PIN <span class="pin" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span></h2>
+    <p>A PIN opens the app on each device: five digits for an Admin, six for staff. Only a one-way hash of it is kept, so nobody can read it back, and after several wrong tries the screen locks for a while.</p>
+    <p>If you forget your PIN:</p>
+    <ol class="steps">
+      <li><b>Tap “Forgot PIN?”</b>It is on the PIN screen.</li>
+      <li><b>Confirm your Gmail</b>Google asks you to confirm the Google account (Gmail address) of your book.</li>
+      <li><b>Choose a new PIN</b>Your book, your entries and your staff stay exactly as they are.</li>
+    </ol>
+    <p>A staff member does the same with their own Google account, or an Admin can reset it for them.</p>
+  </section>
 
-  <h3>Made for the phone</h3>
-  <ul>
-    <li>Keep working with no internet. Entries are saved on the device at once and copied to Google Drive when the connection returns.</li>
-    <li>Use it in English or Bangla (বাংলা), and choose the colours.</li>
-    <li>Use the same book on your other devices by signing in with the same Google account.</li>
-  </ul>
+  <section class="part">
+    <h2>Why it asks for Google permissions</h2>
+    <p>You sign in with your Google account. Daily Hishab then asks for permission to:</p>
+    <div class="asks">
+      <div class="ask"><span class="tile"><svg class="ic"><use href="#i-id"/></svg></span><div><p><b>See your name, email address and profile picture</b></p><p>To know which book is yours and which staff member you are, and to confirm it is you when you choose a new PIN.</p></div></div>
+      <div class="ask"><span class="tile"><svg class="ic"><use href="#i-folder"/></svg></span><div><p><b>See, edit, create and delete only the specific Google Drive files you use with this app</b></p><p>To save your book and its backups in your Drive, to bring them back from the Drive trash when you ask, and to share the book with staff you invite. The app cannot see the rest of your Drive.</p></div></div>
+    </div>
+    <p>The <a href="privacy.html">privacy policy</a> explains each of these in full.</p>
+  </section>
 
-  <h3>Staff accounts (Pro)</h3>
-  <ul>
-    <li>Invite staff by their Google account. Each has their own PIN and a role: an Admin can edit, reverse and manage; an Accountant can add entries.</li>
-    <li>Remove a staff member’s access at any time. The sharing of the book in Google Drive is removed with it.</li>
-    <li>Staff accounts are part of Pro. Watching an ad does not open them.</li>
-  </ul>
+  <section class="part">
+    <h2>Free and Pro</h2>
+    <p>Both plans keep your records on your device and in your own Google Drive in the same way, with the same automatic backups.</p>
+    <div class="scroll">
+    <table class="plans">
+      <thead><tr><th></th><th scope="col">Free</th><th scope="col">Pro</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Ads</th><td>Shown</td><td>None</td></tr>
+        <tr><th scope="row">Reports, Income Tax, the Drive backup tools, adding a currency</th><td>Open after a short ad</td><td>Always open</td></tr>
+        <tr><th scope="row">Staff accounts</th><td>Not included. An ad does not open them.</td><td>Included</td></tr>
+        <tr><th scope="row">Where it runs</th><td>The Android app</td><td>The Android app, any web browser and a PC</td></tr>
+        <tr><th scope="row">Payment</th><td>Free</td><td>A single payment with Google Play, not a subscription</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p>To upgrade, open the Android app and go to <b>Settings → Plan → Upgrade to Pro</b>, then pay with Google Play. Pro belongs to your Google account, so it is active on every device where you sign in, and for your staff.</p>
+    <p>If you have a License Key from before, it still works: tap <b>I have a License Key</b> in the same place and type it in. If you have any problem with upgrading, write to <a href="mailto:hishably.mahmud@gmail.com">hishably.mahmud@gmail.com</a>.</p>
+  </section>
 
-  <h2>Where your records live</h2>
-  <p>Daily Hishab does not keep your accounts on its own servers. Your book is stored <b>on your device</b>, and a copy is kept as one file in <b>your own Google Drive</b>, together with a folder of automatic backups. That copy is how your other devices, and the staff you invite, see the same book. The files belong to you: you can download or delete them at any time.</p>
-
-  <h2>Backups: JSON, Excel and CSV</h2>
-  <p>On the owner’s device the app backs the book up by itself, in the folder “Daily Hishab Backups” in your Drive: one backup a day (the last 30 are kept), one a week (the last 10) and one a month (the last 36, which is three years). You can also tap “Back up now” at any time.</p>
-  <p>Every backup is saved as three files with the same name:</p>
-  <ul>
-    <li><b>JSON</b>: the whole book. This is the file a restore reads.</li>
-    <li><b>Excel (.xlsx)</b>: the same book with one tab for each part and each report, to open in Excel or Google Sheets.</li>
-    <li><b>CSV</b>: every entry in one plain file that any program can open.</li>
-  </ul>
-  <p>At the start of each month an Excel report of the month that ended is saved there as well and sent to every Admin. You can also download a backup file to keep yourself, and restore the book from any backup in Settings → Backup Center.</p>
-
-  <h2>If your book is deleted from Google Drive</h2>
-  <p>A file can be deleted by mistake. The app looks for a way back before anything is lost:</p>
-  <ul>
-    <li><b>The book file is in the Drive trash.</b> The app tells you and offers “Restore from the trash”. The same file comes back with every entry.</li>
-    <li><b>The file was deleted for good, and one of your own devices still holds the book.</b> That device saves the whole book to your Drive again by itself at its next sync.</li>
-    <li><b>The file is gone and the device holds nothing</b>, for example on a new phone. After you sign in, the app offers the latest backup, or any other backup you choose, before a new book can be started. It also finds backups that are in the Drive trash.</li>
-  </ul>
-  <p>Google empties its trash after 30 days. After that, the backups and your devices are where the book can come back from.</p>
-
-  <h2>Your PIN, and a forgotten PIN</h2>
-  <p>A PIN opens the app on each device: five digits for an Admin, six for staff. Only a one-way hash of it is kept, so nobody can read it back, and after several wrong tries the screen locks for a while.</p>
-  <p>If you forget your PIN, tap <b>“Forgot PIN?”</b> on the PIN screen. Google asks you to confirm the Google account (Gmail address) of your book, and then you choose a new PIN. Your book, your entries and your staff stay exactly as they are. A staff member does the same with their own Google account, or an Admin can reset it for them.</p>
-
-  <h2>Why it asks for Google permissions</h2>
-  <p>You sign in with your Google account. Daily Hishab then asks for permission to:</p>
-  <ul>
-    <li><b>See your name, email address and profile picture</b>, to know which book is yours and which staff member you are, and to confirm it is you when you choose a new PIN.</li>
-    <li><b>See, edit, create and delete only the specific Google Drive files you use with this app</b>, to save your book and its backups in your Drive, to bring them back from the Drive trash when you ask, and to share the book with staff you invite. The app cannot see the rest of your Drive.</li>
-  </ul>
-  <p>The <a href="privacy.html">privacy policy</a> explains each of these in full.</p>
-
-  <h2>Free and Pro</h2>
-  <p>The Free plan runs in the Android app and shows ads. A few tools, such as Reports, Income Tax, the Drive backup tools and adding a currency, open after a short ad.</p>
-  <p>Pro has no ads, opens every page, includes staff accounts and also works in any web browser and on a PC. It is a single payment, not a subscription. Both plans keep your records on your device and in your own Google Drive in the same way, with the same automatic backups.</p>
-
-  <h2>Contact</h2>
-  <p>Daily Hishab is made by MD MAHMUDUL HASAN. Questions and support: <a href="mailto:hishably.mahmud@gmail.com">hishably.mahmud@gmail.com</a>.</p>
 </main>
-<footer><a href="about.html">About</a><a href="privacy.html">Privacy Policy</a><a href="./">Open the app</a></footer>
+
+<footer class="end">
+  <div class="wrap">
+    <h2>Contact</h2>
+    <p>Daily Hishab is made by MD MAHMUDUL HASAN. Questions and support: <a href="mailto:hishably.mahmud@gmail.com">hishably.mahmud@gmail.com</a>.</p>
+    <div class="links"><a href="about.html">About</a><a href="privacy.html">Privacy Policy</a><a href="./">Open the app</a></div>
+  </div>
+</footer>
 </body>
 </html>
