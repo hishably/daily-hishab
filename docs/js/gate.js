@@ -1,7 +1,7 @@
 // Daily Hishab — what stands before the Dashboard: welcome, first set-up, the PIN, joining as staff, plan screens.
 // route() looks at the device and shows the one screen that is needed — or the app itself.
 import { list, get, hasBook, local, flush, wipe, setting } from './store.js';
-import { setMain } from './util.js';
+import { setMain, niceDate } from './util.js';
 import * as A from './actions.js';
 import * as Acc from './account.js';
 import * as sync from './sync.js';
@@ -52,12 +52,15 @@ async function decide(note) {
       const join = pendingJoin();
       if (join) { try { await sync.joinBook(join); clearJoin(); } catch (e) { clearJoin(); return welcome(e.message, true); } }
       else { const r = await sync.syncNow(); if (r.error && !r.nobook) return welcome('Could not reach Google Drive: ' + r.error, true); }
-      if (!hasBook()) return setup();
+      // nothing in Drive to open: before a NEW book is started, look for the old one — in the Drive trash, or in the
+      // backups (build 39). `skipLost`: the person has chosen to start a new book all the same.
+      if (!hasBook()) { if (!skipLost) { let lost = null; try { lost = await sync.findLost(); } catch (e) { lost = null; } if (lost && (lost.books.length || lost.backups.length)) return recover(lost); } return setup(); }
     } else return setup();
   }
   if (sync.state.status === 'revoked') return revoked();
   if (Acc.needsKey()) { try { await Billing.autoRestore(); } catch (e) { /* no Google Play here */ } if (Acc.needsKey()) return needKey(); }
   if (Acc.freeBlocked()) return useApp();
+  { const ru = Acc.pinResetUser(); if (ru) return newPin(ru); }       // back from Google after "Forgot PIN?": choose the new PIN
   if (Acc.sessionUser()) return enterApp();
   if (!list('usr').length) return setup(true);                       // a restored / imported book with no users yet
   const a = sync.account();
@@ -81,13 +84,37 @@ function setup(usersOnly) {
     '<div><div class="fl">Choose a 5-digit PIN</div><input class="in pin" id="gPin" type="password" inputmode="numeric" maxlength="5" autocomplete="new-password"' + (a && a.name ? ' data-focus' : '') + '></div>' +
     '<div><div class="fl">PIN again</div><input class="in pin" id="gPin2" type="password" inputmode="numeric" maxlength="5" autocomplete="new-password"></div>' +
     (usersOnly ? '' : '<label class="chk"><input type="checkbox" id="gOld"> I used the old Daily Hishab — bring my data</label>') +
-    '<button class="btn p g w" data-g="' + (usersOnly ? 'createUser' : 'create') + '">' + (usersOnly ? 'Save' : 'Create my book') + '</button><div class="gerr"></div>' + (a ? '<div class="glinks"><button class="lnk" data-g="logout">Use another Google account</button></div>' : '') + '</div>');
+    '<button class="btn p g w" data-g="' + (usersOnly ? 'createUser' : 'create') + '">' + (usersOnly ? 'Save' : 'Create my book') + '</button><div class="gerr"></div>' + (a ? '<div class="glinks">' + (skipLost && !usersOnly ? '<button class="lnk" data-g="recLook">Look for my old book again</button>' : '') + '<button class="lnk" data-g="logout">Use another Google account</button></div>' : '') + '</div>');
 }
 function lock(note) {
   const a = sync.account(), c = Acc.candidates(), one = c.length === 1 ? c[0] : null, max = Math.max.apply(null, c.map(u => Acc.pinLen(u.role)).concat([5]));
   show('<div class="gcard">' + (one ? avatar(one, 'xl') : '') + '<h2 style="text-align:center">' + h(one ? one.name : 'Enter your PIN') + '</h2>' + (a ? '<p style="text-align:center">' + h(a.email) + '</p>' : '') +
     '<input class="in pin" id="gUnlock" type="password" inputmode="numeric" maxlength="' + max + '" autocomplete="off" data-focus aria-label="PIN"><div class="gerr">' + h(note || '') + '</div>' +
-    '<div class="glinks">' + (a ? '<button class="lnk" data-g="logout">Logout</button>' : '') + '</div></div>');
+    '<div class="glinks">' + (Acc.canResetPin() ? '<button class="lnk" data-g="forgot">Forgot PIN?</button>' : '') + (a ? '<button class="lnk" data-g="logout">Logout</button>' : '') + '</div></div>');
+}
+// FORGOT PIN (build 39): say what will happen, go to Google, come back, choose a new PIN (account.js has the rules).
+function forgot() { const a = sync.account() || {};
+  show('<div class="gcard"><h2>Forgot your PIN?</h2><p>Choose a new one with your Google account. Google will ask you to confirm <b>' + h(a.email || '') + '</b>; then you type a new PIN here.</p><p>Your book, your entries and your staff stay exactly as they are.</p>' +
+    '<button class="btn p g w" data-g="resetGoogle">Continue with Google</button><div class="gerr"></div><div class="glinks"><button class="lnk" data-g="retry">Back</button></div></div>'); }
+function newPin(u) { const n = Acc.pinLen(u.role), a = sync.account() || {};
+  show('<div class="gcard"><h2>Choose a new PIN</h2><div class="note g" style="margin:0">Google confirmed <b>' + h(a.email || '') + '</b>.</div><p>New ' + n + '-digit PIN for ' + h(u.name) + '.</p>' +
+    '<input class="in pin" id="gPin" type="password" inputmode="numeric" maxlength="' + n + '" data-focus autocomplete="new-password" aria-label="New PIN"><div class="fl">PIN again</div><input class="in pin" id="gPin2" type="password" inputmode="numeric" maxlength="' + n + '" autocomplete="new-password" aria-label="New PIN again">' +
+    '<button class="btn p g w" data-g="resetPin">Save new PIN</button><div class="gerr"></div><div class="glinks"><button class="lnk" data-g="resetCancel">Cancel</button></div></div>'); }
+// THE BOOK IS NOT IN DRIVE (build 39): this account's book file is gone, but something of it is left — the file itself in
+// the Drive trash, and/or backups (in their folder or in the trash). Offer them before a new, empty book is started.
+let skipLost = false, lostNow = null;
+const kb = f => { const n = num0(f.size); return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; };
+const bkKind = f => ({ daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly', manual: 'Manual', auto: 'Before a change' }[(f.appProperties || {}).kind] || 'Backup');
+const p2 = n => String(n).padStart(2, '0');
+const bkWhen = f => { const d = new Date(String(f.createdTime || f.modifiedTime || '')); return isNaN(d) ? '' : niceDate(d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate())) + ', ' + p2(d.getHours()) + ':' + p2(d.getMinutes()); };
+function recover(lost, all) {
+  lostNow = lost; const a = sync.account() || {}, bk = lost.books[0], B = lost.backups, shown = all ? B : B.slice(0, 1);
+  const row = (f, i) => '<div class="rec"><div class="m"><b>' + (i === 0 ? 'Latest backup' : h(bkKind(f)) + ' backup') + (f.trashed ? ' <span class="tag o">in trash</span>' : '') + '</b><small>' + h([i === 0 ? bkKind(f) : '', bkWhen(f), kb(f)].filter(Boolean).join(' · ')) + '</small></div><button class="btn ' + (i === 0 && !bk ? 'p ' : '') + 's" data-g="recBackup" data-id="' + h(f.id) + '"' + (f.trashed ? ' data-tr="1"' : '') + '>Restore</button></div>';
+  show('<div class="gcard"><h2>Your book was deleted from Google Drive</h2><p>The book of <b>' + h(a.email || '') + '</b> is not in your Drive any more' + (bk ? ', but it is still in the <b>Drive trash</b>' : '') + (B.length ? (bk ? ', and ' : ', but ') + B.length + ' backup' + (B.length > 1 ? 's were' : ' was') + ' found' : '') + '. Bring it back:</p>' +
+    (bk ? '<div class="rec"><div class="m"><b>The book itself <span class="tag o">in trash</span></b><small>' + h(['Every entry, as it was', bkWhen(bk) ? 'last changed ' + bkWhen(bk) : ''].filter(Boolean).join(' · ')) + '</small></div><button class="btn p s" data-g="recTrash" data-id="' + h(bk.id) + '">Restore</button></div>' : '') +
+    shown.map(row).join('') + (!all && B.length > 1 ? '<button class="lnk" data-g="recAll" style="align-self:flex-start">Choose another backup (' + (B.length - 1) + ' more)</button>' : '') +
+    '<div class="gerr"></div><div class="hint">' + (bk ? 'Google empties its trash after 30 days. ' : '') + 'A backup brings back the whole book as it was when the backup was made — entries, accounts, staff and PINs.</div>' +
+    '<div class="glinks"><button class="lnk" data-g="recNew">Start a new, empty book instead</button><button class="lnk" data-g="logout">Use another Google account</button></div></div>');
 }
 function choosePin(u) { const n = Acc.pinLen(u.role);
   show('<div class="gcard"><h2>Welcome, ' + h(u.name) + '</h2><p>You were added as ' + (u.role === 'Admin' ? 'an Admin' : 'staff') + '. Choose your ' + n + '-digit PIN.</p><input class="in pin" id="gPin" type="password" inputmode="numeric" maxlength="' + n + '" data-focus autocomplete="new-password"><div class="fl">PIN again</div><input class="in pin" id="gPin2" type="password" inputmode="numeric" maxlength="' + n + '" autocomplete="new-password"><button class="btn p g w" data-g="staffPin" data-id="' + h(u.id) + '">Save</button><div class="gerr"></div></div>'); }
@@ -102,6 +129,21 @@ const G = {
   google: () => sync.signIn().catch(e => err(e.message)),
   key: () => keyForm(() => route()),
   logout: async () => { await wipe(); clearJoin(); location.reload(); },
+  forgot: () => forgot(),
+  resetGoogle(btn) { if (typeof navigator !== 'undefined' && navigator.onLine === false) return err('You are offline. Connect to the internet to confirm your Google account.'); btn.disabled = true; err(''); sync.signIn({ pinReset: 1 }).catch(e => { btn.disabled = false; err(e.message); }); },
+  resetCancel: () => { Acc.cancelPinReset(); route(); },
+  async resetPin(btn) { const pin = $('#gPin').value; if (pin !== $('#gPin2').value) return err('The two PINs are different');
+    btn.disabled = true; const r = await Acc.resetPin(pin); if (r.error) { btn.disabled = false; return err(r.error); }
+    await flush(); sync.scheduleSync(300); route(); toast('New PIN saved ✓'); },
+  recAll: () => { if (lostNow) recover(lostNow, true); },
+  recNew: () => { skipLost = true; route(); },
+  recLook: () => { skipLost = false; route(); },
+  async recTrash(btn) { gate().querySelectorAll('.btn').forEach(b => { b.disabled = true; }); err('');
+    try { await sync.untrashBook(btn.dataset.id); } catch (e) { gate().querySelectorAll('.btn').forEach(b => { b.disabled = false; }); return err(e.message); }
+    route(); toast('Your book is back from the trash ✓'); },
+  async recBackup(btn) { gate().querySelectorAll('.btn').forEach(b => { b.disabled = true; }); err('');
+    let r; try { r = await sync.recoverFromBackup(btn.dataset.id, !!btn.dataset.tr); } catch (e) { gate().querySelectorAll('.btn').forEach(b => { b.disabled = false; }); return err(e.message); }
+    A.emiSync(); await flush(); route(); toast('Restored from the backup ✓ — ' + r.entries + ' entries'); },
   async create(btn) {
     const name = $('#gName').value.trim(), pin = $('#gPin').value, key = $('#gKey') ? $('#gKey').value.trim() : '', old = $('#gOld') && $('#gOld').checked;
     if (!name) return err('Enter your name'); const pe = Acc.pinFormatError('Admin', pin); if (pe) return err(pe); if (pin !== $('#gPin2').value) return err('The two PINs are different');

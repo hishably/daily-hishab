@@ -57,6 +57,32 @@ export async function createOwner(name, pin) {
   return r;
 }
 export const me = () => { const s = local('session'); return s ? get('usr', s.uid) : null; };
+
+// ---------------------------------------------------------------- FORGOT PIN (build 39): a new PIN with the Google account
+// The PIN cannot be read back (only its hash is kept), so a forgotten one is replaced: the person signs in to Google again
+// with the account of this device (gate.js → "Forgot PIN?" → sync.signIn({ pinReset })). Back from Google — and only when it
+// is the SAME account (sync.finishSignIn refuses any other) — the device may choose a new PIN for the user of that account,
+// for RESET_MINUTES. Nothing else in the book changes; the day of the reset is kept on the user (shown in Settings).
+// It needs Google sign-in: a copy of the app with no Google set up has no way to know who is asking.
+const RESET_MINUTES = 10;
+export const canResetPin = () => sync.configured() && !!sync.account() && !!myUser();
+// the user of this device's Google account (the owner, or a staff member on their own phone)
+export function myUser() { const a = sync.account(); if (!a) return null; return list('usr').find(u => u.st === 'Active' && (lc(u.email) === lc(a.email) || (u.owner && u.sub === a.sub))) || null; }
+export function allowPinReset() { const a = sync.account(); if (a) setLocal('pinReset', { sub: a.sub, at: Date.now() }); }
+export function cancelPinReset() { setLocal('pinReset', undefined); }
+// → the user who may choose a new PIN right now, or null
+export function pinResetUser() {
+  const r = local('pinReset'), a = sync.account(); if (!r) return null;
+  if (!a || r.sub !== a.sub || Date.now() - r.at > RESET_MINUTES * 60000 || r.at > Date.now() + 60000) { setLocal('pinReset', undefined); return null; }
+  return myUser();
+}
+export async function resetPin(pin) {
+  const u = pinResetUser(); if (!u) return { error: 'The time to choose a new PIN is over. Tap “Forgot PIN?” again.' };
+  const e = pinFormatError(u.role, pin); if (e) return { error: e };
+  const r = saveUser(Object.assign({}, u, { pin: await hashPin(pin), pinReset: new Date().toISOString() })); if (r.error) return r;
+  setLocal('pinReset', undefined); setLocal('pinFails', undefined); startSession(r.user);
+  return r;
+}
 export const isOwnerDevice = () => !sync.isMember();
 
 // ---------------------------------------------------------------- plan

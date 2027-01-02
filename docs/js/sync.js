@@ -14,9 +14,9 @@ const SCOPE = 'openid email profile https://www.googleapis.com/auth/drive.file';
 const API = 'https://www.googleapis.com/drive/v3', UP = 'https://www.googleapis.com/upload/drive/v3';
 const BOOK_MIME = 'application/json';
 
-export const state = { status: 'off', error: '', busy: false };   // off | signin | idle | syncing | offline | error | revoked
+export const state = { status: 'off', error: '', code: '', busy: false };   // off | signin | idle | syncing | offline | error | revoked · code 'TRASHED': the book file is in the Drive trash (build 39)
 const subs = []; export const onState = f => subs.push(f);
-function set(status, error) { state.status = status; state.error = error || ''; subs.forEach(f => { try { f(state); } catch (e) { console.error(e); } }); }
+function set(status, error, code) { state.status = status; state.error = error || ''; state.code = code || ''; subs.forEach(f => { try { f(state); } catch (e) { console.error(e); } }); }
 export const account = () => local('auth') || null;
 export const isMember = () => !!local('member');
 class AppError extends Error { constructor(code, msg) { super(msg || code); this.code = code; } }
@@ -38,7 +38,9 @@ export async function signIn(extra) {
   localStorage.setItem('dh_oauth', JSON.stringify({ verifier, st, extra: extra || null, at: Date.now() }));
   const p = new URLSearchParams({ client_id: CFG().GOOGLE_CLIENT_ID, redirect_uri: redirectUri(), response_type: 'code', scope: SCOPE, access_type: 'offline', prompt: 'consent',
     include_granted_scopes: 'true', state: st, code_challenge: challenge, code_challenge_method: 'S256' });
-  const a = account(); if (a && a.email) p.set('login_hint', a.email);
+  // "Forgot PIN?" (build 39): Google shows its account chooser, so the person picks the account again; any other sign-in
+  // goes straight to the account of this device. (Google has no way to make it ask for the password again.)
+  const a = account(); if (extra && extra.pinReset) p.set('prompt', 'select_account consent'); else if (a && a.email) p.set('login_hint', a.email);
   location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + p.toString());
 }
 // Called once when the app starts: are we coming back from Google?  → {signedIn, extra} | {error} | null
@@ -54,7 +56,8 @@ export async function finishSignIn() {
   try { r = await registry('token', { code, verifier: saved.verifier, redirect: redirectUri() }); } catch (e) { return { error: e.message }; }
   if (!r || !r.ok) return { error: (r && r.error) || 'Google sign-in could not be completed' };
   const prev = local('account');
-  if (prev && prev !== r.user.sub && hasBook()) return { error: 'This device holds the book of another Google account. Log out first (Settings → Logout).' };
+  if (prev && prev !== r.user.sub && hasBook()) return { error: saved.extra && saved.extra.pinReset ? 'That is a different Google account — the PIN was not changed. To choose a new PIN, confirm ' + ((account() || {}).email || 'the Google account of this book') + '.'
+    : 'This device holds the book of another Google account. Log out first (Settings → Logout).' };
   if (!r.refresh_token && !(account() && account().refresh)) return { error: 'Google did not allow the app to stay signed in. Please try again and tick the Google Drive box.' };
   setLocal('auth', { sub: r.user.sub, email: r.user.email, name: r.user.name || '', picture: r.user.picture || '', refresh: r.refresh_token || account().refresh, access: r.access_token, exp: Date.now() + (r.expires_in - 60) * 1000, idToken: r.id_token || '' });
   setLocal('account', r.user.sub);
@@ -90,9 +93,15 @@ async function g(method, url, opt = {}) {
   }
 }
 const q = s => encodeURIComponent(s);
-const listFiles = (query, fields, extra) => g('GET', API + '/files?q=' + q(query) + '&fields=' + q('files(' + fields + ')') + '&pageSize=200&spaces=drive' + (extra || '')).then(r => r.files || []);
+async function listFiles(query, fields, extra) {            // every page of the answer (with the Excel and CSV copies a folder can hold more than 200 files)
+  const out = []; let page = '';
+  do { const r = await g('GET', API + '/files?q=' + q(query) + '&fields=' + q('nextPageToken,files(' + fields + ')') + '&pageSize=200&spaces=drive' + (extra || '') + (page ? '&pageToken=' + q(page) : ''));
+    (r.files || []).forEach(f => out.push(f)); page = r.nextPageToken || ''; } while (page && out.length < 3000);
+  return out;
+}
 const fileMeta = id => g('GET', API + '/files/' + id + '?fields=' + q('id,name,md5Checksum,modifiedTime,trashed,ownedByMe,size') + '&supportsAllDrives=true');
 const download = id => g('GET', API + '/files/' + id + '?alt=media', { raw: true }).then(r => r.json());
+const untrash = id => g('PATCH', API + '/files/' + id + '?fields=id,trashed&supportsAllDrives=true', { json: { trashed: false } });      // take a file (or a folder with all that is in it) back out of the Drive trash
 async function createFile(name, mime, appProperties, content, parent) {
   const meta = { name, mimeType: mime, appProperties }; if (parent) meta.parents = [parent];
   if (content === undefined) return g('POST', API + '/files?fields=id', { json: meta });
@@ -131,7 +140,7 @@ export async function syncNow() {
     let pulled = 0;
     for (let attempt = 0; attempt < 3; attempt++) {
       const m = await fileMeta(id);
-      if (m.trashed) throw new AppError('TRASHED', 'Your book file is in the Google Drive trash. Restore it from the trash, then sync again.');
+      if (m.trashed) throw new AppError('TRASHED', isMember() ? 'The owner’s book file is in the Google Drive trash. Ask the owner to restore it.' : 'Your book file is in the Google Drive trash. Restore it: Settings → Google Drive sync.');
       let push = (local('unsynced') || 0) > 0;
       if (m.md5Checksum !== local('bookMd5')) {
         const remote = await download(id);
@@ -149,7 +158,8 @@ export async function syncNow() {
     set('idle'); return { ok: true, pulled };
   } catch (e) {
     if (e.code === 'SIGNIN') set('signin', e.message);
-    else if (e.code === 'NOT_FOUND' || e.code === 'FORBIDDEN') { if (isMember()) set('revoked', 'Your access to this book was removed.'); else { setLocal('bookFile', undefined); setLocal('bookMd5', undefined); setLocal('unsynced', 1); set('error', 'The book file was not found in Google Drive. It will be saved again.'); scheduleSync(4000); } }
+    else if (e.code === 'TRASHED') set('error', e.message, 'TRASHED');
+    else if (e.code === 'NOT_FOUND' || e.code === 'FORBIDDEN') { if (isMember()) set('revoked', 'Your access to this book was removed.'); else { setLocal('bookFile', undefined); setLocal('bookMd5', undefined); setLocal('unsynced', 1); set('error', 'The book file was deleted from Google Drive. It is being saved again from this device.'); scheduleSync(4000); } }
     else if (e instanceof TypeError || (typeof navigator !== 'undefined' && navigator.onLine === false)) set('offline');
     else set('error', e.message);
     return { error: e.message, code: e.code };
@@ -185,33 +195,68 @@ export function weekOf(day) {
   const y = d.getUTCFullYear(), w = 1 + Math.round((d - Date.UTC(y, 0, 4)) / 604800000 + ((new Date(Date.UTC(y, 0, 4)).getUTCDay() + 6) % 7 - 3) / 7);
   return y + '-W' + String(w).padStart(2, '0');
 }
-export const listBackups = () => listFiles("appProperties has { key='dh' and value='backup' } and trashed=false", 'id,name,size,createdTime,appProperties', '&orderBy=createdTime%20desc');
+// BACKUPS IN THREE FORMS (build 39). Every backup is three files with the same name in "Daily Hishab Backups":
+//   .json  the whole book — the one a restore reads. Marked dh:'backup'.
+//   .xlsx  the same book as an Excel file: a tab for each part and for each report ("Export everything to Excel", all time)
+//   .csv   every entry in one plain file
+// The Excel and CSV files are copies to open and read anywhere; they are marked dh:'backupx' and carry the `set` of their
+// .json, so they are listed with it and deleted with it. If one of them cannot be made, the .json backup stands all the same.
+// config.js → BACKUP.FORMATS: ['json', 'xlsx', 'csv'] (json is always made).
+export const listBackups = trashed => listFiles("appProperties has { key='dh' and value='backup' } and trashed=" + (trashed ? 'true' : 'false'), 'id,name,size,createdTime,appProperties', '&orderBy=createdTime%20desc');
+export const listBackupCopies = () => listFiles("appProperties has { key='dh' and value='backupx' } and trashed=false", 'id,name,size,appProperties');
 const KIND_LABEL = { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly', manual: 'Manual', auto: 'Before change' };
-export async function backupNow(kind = 'manual', label) {
-  const folder = await backupFolder(), text = JSON.stringify(snapshot()), bytes = new TextEncoder().encode(text).length, d = new Date(), day = today();
-  const name = 'Daily Hishab backup — ' + day + ' ' + String(d.getHours()).padStart(2, '0') + '-' + String(d.getMinutes()).padStart(2, '0') + ' (' + (label || KIND_LABEL[kind] || kind) + ').json';
-  const f = await createFile(name, BOOK_MIME, { dh: 'backup', kind, book: bookId(), day, week: weekOf(day), month: day.slice(0, 7) }, text, folder);
-  if (Number(f.size) !== bytes) { await g('DELETE', API + '/files/' + f.id).catch(() => {}); throw new AppError('VERIFY', 'The backup could not be verified and was discarded. Try again.'); }
-  await prune().catch(e => console.warn('prune', e));          // older backups go only after a verified new one exists
-  return { id: f.id, name };
+const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const COPY = { xlsx: [XLSX_MIME, '.xlsx'], csv: ['text/csv', '.csv'] };
+let copyMakers = {};                           // { xlsx: () => Promise<Uint8Array>, csv: () => string } — set by app.js (the files are drawn by the pages)
+export const setBackupMakers = m => { copyMakers = m || {}; };
+export const backupFormats = () => { const f = (CFG().BACKUP || {}).FORMATS; return ['json'].concat(Object.keys(COPY).filter(k => (!Array.isArray(f) || f.indexOf(k) >= 0) && typeof copyMakers[k] === 'function')); };
+const size = c => (typeof c === 'string' ? new TextEncoder().encode(c).length : c.length);
+// the book as it is now, in every form — made once and used for all the backups of one moment
+async function bookForms() {
+  const made = { json: JSON.stringify(snapshot()), copies: {} };
+  for (const k of backupFormats()) { if (k === 'json') continue; try { const c = await copyMakers[k](); if (c != null && size(c)) made.copies[k] = c; } catch (e) { console.warn('backup ' + k, e); } }
+  return made;
 }
-// Of each kind the newest ones are kept and the rest deleted (the list comes newest first).
+export async function backupNow(kind = 'manual', label, made) {
+  made = made || await bookForms();
+  const folder = await backupFolder(), text = made.json, bytes = size(text), d = new Date(), day = today(), p2 = n => String(n).padStart(2, '0');
+  const base = 'Daily Hishab backup — ' + day + ' ' + p2(d.getHours()) + '-' + p2(d.getMinutes()) + ' (' + (label || KIND_LABEL[kind] || kind) + ')', name = base + '.json';
+  const set = d.getTime().toString(36) + Math.random().toString(36).slice(2, 6), book = bookId();
+  const f = await createFile(name, BOOK_MIME, { dh: 'backup', kind, book, day, week: weekOf(day), month: day.slice(0, 7), set }, text, folder);
+  if (Number(f.size) !== bytes) { await g('DELETE', API + '/files/' + f.id).catch(() => {}); throw new AppError('VERIFY', 'The backup could not be verified and was discarded. Try again.'); }
+  const formats = ['json'];
+  for (const k of Object.keys(made.copies)) {                  // the Excel and the CSV copy: each is checked like the backup itself; one that fails is left out
+    try { const c = made.copies[k], x = await createFile(base + COPY[k][1], COPY[k][0], { dh: 'backupx', fmt: k, kind, book, day, set }, c, folder);
+      if (Number(x.size) === size(c)) formats.push(k); else await g('DELETE', API + '/files/' + x.id).catch(() => {}); }
+    catch (e) { console.warn('backup ' + k, e); }
+  }
+  await prune().catch(e => console.warn('prune', e));          // older backups go only after a verified new one exists
+  return { id: f.id, name, formats };
+}
+// Of each kind the newest ones are kept and the rest deleted (the list comes newest first). The Excel and CSV copies of a
+// backup that is deleted go with it.
 async function prune() {
-  const keep = backupKeep(), seen = {};
-  for (const f of await listBackups()) { const k = (f.appProperties && f.appProperties.kind) || 'manual'; seen[k] = (seen[k] || 0) + 1; if (seen[k] > (keep[k] == null ? 30 : keep[k])) await g('DELETE', API + '/files/' + f.id).catch(() => {}); }
+  const keep = backupKeep(), seen = {}, gone = {}; let any = false;
+  for (const f of await listBackups()) { const p = f.appProperties || {}, k = p.kind || 'manual'; seen[k] = (seen[k] || 0) + 1;
+    if (seen[k] > (keep[k] == null ? 30 : keep[k])) { await g('DELETE', API + '/files/' + f.id).catch(() => {}); if (p.set) { gone[p.set] = 1; any = true; } } }
+  if (any) for (const c of await listBackupCopies()) if (c.appProperties && gone[c.appProperties.set]) await g('DELETE', API + '/files/' + c.id).catch(() => {});
 }
 // Automatic backups, at the first sync of a day on the owner's device:
 //   daily   — one for each day the app is used; the newest 30 are kept
 //   weekly  — one for each week (the first sync of the week); the newest 10
 //   monthly — one for each month (the first sync of the month); the newest 36 = 3 years
-// Each is a whole copy of the book, a file of its own, so deleting old daily ones never touches a weekly or monthly one.
+// Each is a whole copy of the book, files of its own (.json, .xlsx, .csv), so deleting old daily ones never touches a
+// weekly or monthly one. The book is put into its three forms once, and the backups of the moment all use that.
 // Then, once a month: the Excel report of the month that has ended (monthlyReport, below).
-async function autoBackup() {
+// One at a time: a backup is three files now and takes a moment, and a second sync that begins meanwhile must not make
+// the backups of the day again.
+let backing = null;
+function autoBackup() { if (!backing) backing = autoBackupRun().finally(() => { backing = null; }); return backing; }
+async function autoBackupRun() {
   if (!hasBook() || local('lastBackupDay') === today()) return;
   const day = today(), all = await listBackups(), has = (kind, key, val) => all.some(f => f.appProperties && f.appProperties.kind === kind && f.appProperties[key] === val);
-  if (!has('daily', 'day', day)) await backupNow('daily');
-  if (!has('weekly', 'week', weekOf(day))) await backupNow('weekly');
-  if (!has('monthly', 'month', day.slice(0, 7))) await backupNow('monthly');
+  const due = [['daily', 'day', day], ['weekly', 'week', weekOf(day)], ['monthly', 'month', day.slice(0, 7)]].filter(x => !has(x[0], x[1], x[2]));
+  if (due.length) { const made = await bookForms(); for (const x of due) await backupNow(x[0], undefined, made); }
   setLocal('lastBackupDay', day);
   monthlyReport().catch(e => console.warn('report', e));
 }
@@ -224,7 +269,7 @@ async function autoBackup() {
 //   · the owner: the Registry sends a short note with the link to the owner's own, verified address (action "mailme";
 //     an older Registry does not know it, and then the owner simply finds the file in Drive and in Settings)
 // The file itself never leaves the owner's Drive. Reports are kept as long as monthly backups (36).
-const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 let reportMaker = null;                        // ({ from, to }) → Promise<Uint8Array>; set by app.js (the report is drawn by the pages)
 export const setReportMaker = fn => { reportMaker = fn; };
 export const monthlyReportOn = () => (CFG().BACKUP || {}).MONTHLY_REPORT !== false;
@@ -270,6 +315,57 @@ export async function restoreBackup(id) {
   await backupNow('auto', 'Before restore');
   restore(snap); await flush(); scheduleSync(100);
   return { ok: true };
+}
+
+// ---------------------------------------------------------------- when the book was deleted from Google Drive (build 39)
+// Three things can have happened to the book file, and each has its way back:
+//   · it is in the Drive TRASH            → "Restore from the trash" (untrashBook): the very same file, with every entry
+//   · it was deleted FOR GOOD, and this device still holds the book → it is saved again by itself at the next sync (syncNow)
+//   · it is gone and this device holds nothing (a new phone, after Logout) → findLost() looks for what is left:
+//       the book file in the trash, and the backups — in their folder or in the trash — and the set-up screen offers them
+//       (gate.js) before a new, empty book can be started.
+// Google empties its trash after 30 days; after that only the backups (and the devices) hold the book.
+const newestFirst = (a, b) => (a.createdTime < b.createdTime ? 1 : a.createdTime > b.createdTime ? -1 : 0);
+const trashedBooks = () => listFiles("appProperties has { key='dh' and value='book' } and trashed=true and 'me' in owners", 'id,name,modifiedTime,size', '&orderBy=modifiedTime%20desc');
+// The backups to choose from, newest first — those in the trash too, marked `trashed`.
+export async function listAllBackups() { const [live, binned] = await Promise.all([listBackups(false), listBackups(true).catch(() => [])]);
+  return live.concat(binned.map(f => Object.assign({}, f, { trashed: true }))).sort(newestFirst); }
+export async function findLost() { const [books, backups] = await Promise.all([trashedBooks(), listAllBackups()]); return { books, backups }; }
+// Is the owner's book file in the trash right now?  → its id | ''
+export async function bookInTrash() {
+  const id = local('bookFile'); if (id) { try { const m = await fileMeta(id); return m.trashed ? id : ''; } catch (e) { return ''; } }
+  const f = await trashedBooks(); return f.length ? f[0].id : '';
+}
+// Take the book file back out of the trash and sync with it: what it holds and what this device holds are merged.
+export async function untrashBook(id) {
+  id = id || await bookInTrash(); if (!id) throw new AppError('NOT_FOUND', 'The book file is not in the Google Drive trash any more.');
+  await untrash(id); setLocal('bookFile', id); setLocal('bookMd5', undefined); set('idle');
+  const r = await syncNow(); if (r.error) throw new AppError(r.code || 'SYNC', r.error);
+  return { ok: true };
+}
+// Leave the file in the trash and save the book of this device as a new file.
+export async function resaveBook() {
+  if (!hasBook()) throw new AppError('NOBOOK', 'This device holds no book to save.');
+  setLocal('bookFile', undefined); setLocal('bookMd5', undefined); setLocal('unsynced', (local('unsynced') || 0) + 1); set('idle');
+  const r = await syncNow(); if (r.error) throw new AppError(r.code || 'SYNC', r.error);
+  return { ok: true };
+}
+// The backups folder (and a backup) back out of the trash, so that Google does not delete them after 30 days.
+async function untrashBackups(file) {
+  const f = await listFiles("appProperties has { key='dh' and value='backups' } and trashed=true and mimeType='application/vnd.google-apps.folder'", 'id').catch(() => []);
+  for (const x of f) await untrash(x.id).catch(() => {});
+  if (file) await untrash(file).catch(() => {});
+}
+// A device with NO book takes the whole book from a backup — the users and their PINs too — and saves it to Drive as the
+// book file again. (A device that has a book uses restoreBackup: it keeps its users and makes a safety copy first.)
+export async function recoverFromBackup(id, wasTrashed) {
+  if (hasBook()) throw new AppError('HASBOOK', 'This device already holds a book. Use Settings → Backup Center → Restore from Google Drive.');
+  const snap = await readBackup(id);
+  merge(snap.data); if (!hasBook()) throw new AppError('BAD_FILE', 'This backup holds no book.');
+  setLocal('bookFile', undefined); setLocal('bookMd5', undefined); await flush();
+  await untrashBackups(wasTrashed ? id : '').catch(() => {});
+  const r = await syncNow(); if (r.error && !r.offline) console.warn('recover: sync', r.error);      // the book is on the device; it is saved to Drive at the next sync
+  return { ok: true, entries: Object.keys(snap.data.tx || {}).filter(k => !snap.data.tx[k].d).length, saved: String(snap.exported || '') };
 }
 
 // ---------------------------------------------------------------- staff: share the book file with another Google account

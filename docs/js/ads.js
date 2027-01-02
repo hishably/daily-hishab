@@ -2,6 +2,7 @@
 //   strip         bottom of the screen: a banner on the Dashboard, a native ad on every other page
 //   interstitial  after an entry is saved, a moment later, at most one every few minutes (Google Play rule)
 //   rewarded      watched by choice to open a Pro page; skippable after a few seconds; the page then stays open until Logout
+//                 NOT for staff accounts (build 39): adding staff is Pro only, and no ad opens it (settings.js → proOnly)
 // Providers (config.js → ADS.provider):  'off' nothing · 'test' labelled placeholders · 'gpt' Google Ad Manager
 import { plan } from './account.js';
 
@@ -71,12 +72,12 @@ export function afterEntry(busy) {
     if (prov() === 'test') { lastFull = Date.now(); testFull('Full-screen ad', 2, 0, () => {}); }
     else if (intReady) { lastFull = Date.now(); const e = intReady; intReady = null; e.makeGameManualInterstitialVisible(); } else if (!intSlot) intPrep(); }, 700);
 }
-export const isProFeature = key => (C().PRO_PAGES || ['tax', 'reports']).concat(['backup', 'staff', 'currency']).indexOf(key) >= 0;
-export const needsAd = key => adsOn() && isProFeature(key) && !unlocked.has(key === 'staff' || key === 'currency' || key === 'backup' ? 'settings' : key);
+export const isProFeature = key => (C().PRO_PAGES || ['tax', 'reports']).concat(['backup', 'currency']).indexOf(key) >= 0;
+export const needsAd = key => adsOn() && isProFeature(key) && !unlocked.has(key === 'currency' || key === 'backup' ? 'settings' : key);
 // Open a Pro feature: Pro users at once; Free users after a rewarded ad (or at once when no ad is available).
 export function gate(key, open) {
   if (!needsAd(key)) return open();
-  const group = key === 'staff' || key === 'currency' || key === 'backup' ? 'settings' : key, skip = C().REWARD_SKIP_SECONDS === undefined ? 5 : C().REWARD_SKIP_SECONDS;
+  const group = key === 'currency' || key === 'backup' ? 'settings' : key, skip = C().REWARD_SKIP_SECONDS === undefined ? 5 : C().REWARD_SKIP_SECONDS;
   const done = r => { if (r.unavailable || r.granted) { unlocked.add(group); open(); } };
   if (!has('rewarded')) return done({ unavailable: true });
   if (prov() === 'test') return testFull('Watch to open this page', skip, 15, r => done({ granted: r.completed || r.seconds >= skip }));

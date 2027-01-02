@@ -10,8 +10,8 @@ import { txRow, nm } from './pages.js';
 import { bookXlsx } from './pages2.js';
 import './i18n.js';                       // Bangla, when it is chosen in Settings (it starts before the first screen)
 import './masters.js';                    // Masters & Categories: everything that can be added, in one place
-import { syncText } from './settings.js';
-import { lc, money, setMain } from './util.js';
+import { syncText, entriesCsv, trashedSheet } from './settings.js';
+import { lc, money, setMain, dateRange } from './util.js';
 
 // page, icon, name, icon colour (in menus)
 const NAV = [['dashboard', 'home', 'Dashboard', ''], ['entries', 'list', 'Entries', 'bl'], ['income', 'in', 'Income', 'g'], ['expense', 'out', 'Expense', 'rd'], ['payments', 'pay', 'Payments', 'vi'], ['accounts', 'bank', 'Accounts', ''], ['people', 'users', 'Debts & Credits', 'o'], ['shopping', 'bag', 'Shopping List', 'bl'],
@@ -26,6 +26,9 @@ acts.more = () => menu('All pages', NAV.filter(n => ['dashboard', 'shopping', 'e
 acts.me = () => showPage('settings');
 // The monthly Excel report (sync.js → monthlyReport) is the same file as "Export everything to Excel", for last month.
 sync.setReportMaker(rng => bookXlsx(rng, { by: 'Automatic monthly report' }));
+// Every backup in Google Drive is saved in three forms (build 39): the book itself (.json, made by sync.js), the same book as
+// an Excel file — all time, every part and every report — and every entry as a CSV file.
+sync.setBackupMakers({ xlsx: () => bookXlsx(dateRange('all'), { by: 'Automatic backup' }), csv: () => entriesCsv() });
 
 // REFRESH — the round-arrows button at the top, and a pull down from the top of a page. A REAL refresh: what was typed is
 // saved on the device, the book is brought up to date with Google Drive (when this device is signed in), a newer upload of
@@ -103,8 +106,12 @@ async function boot() {
   Acc.inApp();                                   // remember that we were opened by the Android app, before the address changes
   await openStore();
   const back = await sync.finishSignIn();
+  if (back && back.signedIn && !back.error && back.extra && back.extra.pinReset) Acc.allowPinReset();      // "Forgot PIN?": Google confirmed the account of this device → a new PIN may be chosen (gate.js)
   setOnShow(page => ads.zone(page));
-  sync.onState(st => { paintSync(); if (st.status === 'revoked') route(); if ($('#app').hidden === false && view.page === 'settings') render(); });
+  let trashTold = false;
+  sync.onState(st => { paintSync(); if (st.status === 'revoked') route(); if ($('#app').hidden === false && view.page === 'settings') render();
+    // the book file was put in the Drive trash: say so once, with the way back (the owner's devices; staff are told to ask the owner)
+    if (st.code === 'TRASHED' && !trashTold && !sync.isMember() && $('#app').hidden === false) { trashTold = true; if (layersOpen()) toast(st.error, true); else trashedSheet(); } });
   let wasIn = false;
   on(() => {                                     // any change to the book: redraw; if this user's access or PIN changed on another device, lock
     if ($('#app').hidden) return;
